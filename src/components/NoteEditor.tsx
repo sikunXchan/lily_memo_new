@@ -18,7 +18,8 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Color } from '@tiptap/extension-color';
 import { common, createLowlight } from 'lowlight';
 import { useEffect, useState, useRef, useCallback, Component, type ErrorInfo, type ReactNode } from 'react';
-import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING, softDeleteNote } from '@/lib/db';
+import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING } from '@/lib/db';
+import { deleteNoteWithUndo } from '@/lib/noteDelete';
 import {
   ArrowLeft, Trash2,
   BarChart3, Binary,
@@ -757,11 +758,11 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     await db.notes.update(noteId, { title, updatedAt: Date.now() });
   };
 
+  // No confirm(): in some installed-app setups the browser dialog never showed
+  // and returned false, so nothing was deleted. Delete now; the toast offers 元に戻す.
   const deleteNote = async () => {
-    if (confirm(t('このメモを削除してもよろしいですか？'))) {
-      await softDeleteNote(noteId);
-      onClose?.();
-    }
+    await deleteNoteWithUndo(noteId, note?.title ?? '');
+    onClose?.();
   };
 
   const dispatchSearch = useCallback((query: string, index: number) => {
@@ -1088,7 +1089,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
               <span className="tb-sep" aria-hidden />
               <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteRow')}><span>{t('行を削除')}</span></button>
               <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteColumn')}><span>{t('列を削除')}</span></button>
-              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => { if (confirm(t('この表を削除しますか？'))) editor.chain().focus().deleteTable().run(); }}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
             </div>
           )}
           <div className="format-bar-scroll">
