@@ -14,7 +14,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/s
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { TableMap } from '@tiptap/pm/tables';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { evaluateSheet, colName, parseNumber, formulaRows, shiftFormulaRows, type CellResult } from './sheetFormula';
+import { evaluateSheet, colName, parseNumber, formulaRows, shiftFormulaRows, adjustFormulaRefs, type CellResult } from './sheetFormula';
 
 interface CellInfo { pos: number; node: PMNode; row: number; col: number; text: string }
 interface TableInfo { pos: number; node: PMNode; cells: CellInfo[]; results: Map<string, CellResult> }
@@ -258,5 +258,44 @@ export function sortTableByColumn(editor: Editor, dir: 'asc' | 'desc'): boolean 
   try { tr.setSelection(TextSelection.near(tr.doc.resolve(at.tablePos + 1 + cellOff + 1))); } catch { /* default */ }
   editor.view.dispatch(tr);
   editor.view.focus();
+  return true;
+}
+
+export type TableAction = 'addRowBefore' | 'addRowAfter' | 'deleteRow' | 'addColumnBefore' | 'addColumnAfter' | 'deleteColumn';
+
+/**
+ * Add/delete a row or column, then fix the table's formulas like Excel does
+ * (references after it move, ranges spanning it grow/shrink, a row added
+ * just above a 合計 row joins its range). Returns false if nothing happened.
+ */
+export function changeTableStructure(editor: Editor, action: TableAction): boolean {
+  const before = cellRefAt(editor.state);
+  if (!before) return false;
+  const axis: 'row' | 'col' = action.includes('Row') ? 'row' : 'col';
+  const idx = axis === 'row' ? before.row : before.col;
+  const at = action.endsWith('After') ? idx + 1 : idx;
+  const delta: 1 | -1 = action.startsWith('delete') ? -1 : 1;
+  const hadFormula = (() => {
+    let f = false;
+    before.table.descendants(n => { if (n.isTextblock && formulaRows(n.textContent) !== null) f = true; return !f; });
+    return f;
+  })();
+
+  if (!editor.chain().focus()[action]().run()) return false;
+  if (!hadFormula) return true;
+
+  const table = editor.state.doc.nodeAt(before.tablePos);
+  if (!table || table.type.spec.tableRole !== 'table') return true;
+  const { cells } = tableCells(table, before.tablePos);
+  const { schema } = editor.state;
+  const tr = editor.state.tr;
+  // back to front so earlier positions stay valid
+  for (const c of [...cells].reverse()) {
+    if (formulaRows(c.text) === null) continue;
+    const next = adjustFormulaRefs(c.text, axis, at, delta, axis === 'row' ? c.row : c.col);
+    if (next === c.text) continue;
+    tr.replaceWith(c.pos + 1, c.pos + c.node.nodeSize - 1, schema.nodes.paragraph.create(null, schema.text(next)));
+  }
+  if (tr.docChanged) editor.view.dispatch(tr);
   return true;
 }

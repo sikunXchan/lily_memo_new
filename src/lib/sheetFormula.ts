@@ -246,6 +246,50 @@ export function shiftFormulaRows(text: string, delta: number): string {
     d2 ? m : `${pre}${d1}${col}${d2}${Math.max(1, Number(row) + delta)}`);
 }
 
+// A reference or range (A1, $B$2, A1:C3) that isn't part of a longer word.
+const REF_OR_RANGE_RE = /(^|[^A-Za-z0-9$])(\$?[A-Za-z]{1,3}\$?\d{1,5})(?::(\$?[A-Za-z]{1,3}\$?\d{1,5}))?(?![A-Za-z0-9(])/g;
+const ONE_REF_RE = /^(\$?)([A-Za-z]{1,3})(\$?)(\d{1,5})$/;
+
+/**
+ * Rewrite a formula after a row/column was inserted (delta +1) or deleted
+ * (delta -1) at 0-based index `at`, the way Excel does: references after it
+ * move, ranges that span it grow/shrink. `selfIdx` is the formula cell's own
+ * index on that axis after the change — a row inserted right under a range
+ * and above the formula (a new item above the 合計 row) joins the range.
+ */
+export function adjustFormulaRefs(text: string, axis: 'row' | 'col', at: number, delta: 1 | -1, selfIdx: number): string {
+  const norm = normalizeFormulaText(text);
+  if (!norm.startsWith('=')) return text;
+  const parse1 = (ref: string) => {
+    const m = ref.match(ONE_REF_RE)!;
+    return { d1: m[1], col: colIndex(m[2].toUpperCase()), d2: m[3], row: Number(m[4]) - 1 };
+  };
+  const show = (r: { d1: string; col: number; d2: string; row: number }) => `${r.d1}${colName(r.col)}${r.d2}${r.row + 1}`;
+  const get = (r: { col: number; row: number }) => (axis === 'row' ? r.row : r.col);
+  const set = (r: { col: number; row: number }, v: number) => { if (axis === 'row') r.row = Math.max(0, v); else r.col = Math.max(0, v); };
+  const moveOne = (i: number) => (delta > 0 ? (i >= at ? i + 1 : i) : (i > at ? i - 1 : i));
+
+  const out = norm.replace(REF_OR_RANGE_RE, (_m, pre: string, a: string, b?: string) => {
+    const ra = parse1(a);
+    if (!b) { set(ra, moveOne(get(ra))); return pre + show(ra); }
+    const rb = parse1(b);
+    let s = Math.min(get(ra), get(rb)), e = Math.max(get(ra), get(rb));
+    if (delta > 0) {
+      const grow = e === at - 1 && selfIdx > at; // new row/col just below the range, above this formula
+      s = s >= at ? s + 1 : s;
+      e = e >= at || grow ? e + 1 : e;
+    } else {
+      s = s > at ? s - 1 : s;
+      e = e >= at ? e - 1 : e;
+      if (e < s) e = s;
+    }
+    const first = get(ra) <= get(rb) ? ra : rb, last = first === ra ? rb : ra;
+    set(first, s); set(last, e);
+    return `${pre}${show(ra)}:${show(rb)}`;
+  });
+  return out;
+}
+
 /**
  * Evaluate every formula cell of a table given as rows of cell texts.
  * Returns results keyed "row,col" for the cells that are formulas (cells

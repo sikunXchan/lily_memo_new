@@ -41,7 +41,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { InMemoSearchExtension, searchPluginKey } from '@/lib/inMemoSearch';
-import { TableFormulaExtension, cellRefAt, canSortTable, insertTableFormula, sortTableByColumn, type SheetFn } from '@/lib/tableFormula';
+import { TableFormulaExtension, cellRefAt, canSortTable, insertTableFormula, sortTableByColumn, changeTableStructure, type SheetFn } from '@/lib/tableFormula';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '@/lib/memoColors';
 import { NoteLinkExtension } from '@/lib/noteLinkExtension';
 import { noteHtmlToText } from '@/lib/noteText';
@@ -921,7 +921,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   // 表で「次のセルへ」（スマホには Tab が無い）。最後のセルなら行を足して進む。
   const nextCell = () => {
     if (!editor) return;
-    if (!editor.chain().focus().goToNextCell().run()) editor.chain().focus().addRowAfter().goToNextCell().run();
+    if (!editor.chain().focus().goToNextCell().run() && changeTableStructure(editor, 'addRowAfter')) editor.chain().focus().goToNextCell().run();
   };
 
   const insertTable = () => {
@@ -1080,13 +1080,13 @@ const searchInputRef = useRef<HTMLInputElement>(null);
               <button className="tb-btn" disabled={!ui.canSort} onMouseDown={e => e.preventDefault()} onClick={() => sortTableByColumn(editor, 'asc')}><ArrowUpNarrowWide size={17} /><span>{t('昇順')}</span></button>
               <button className="tb-btn" disabled={!ui.canSort} onMouseDown={e => e.preventDefault()} onClick={() => sortTableByColumn(editor, 'desc')}><ArrowDownWideNarrow size={17} /><span>{t('降順')}</span></button>
               <span className="tb-sep" aria-hidden />
-              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}><BetweenHorizontalEnd size={17} /><span>{t('行を下に追加')}</span></button>
-              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}><BetweenVerticalEnd size={17} /><span>{t('列を右に追加')}</span></button>
-              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}><BetweenHorizontalStart size={17} /><span>{t('行を上に追加')}</span></button>
-              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}><BetweenVerticalStart size={17} /><span>{t('列を左に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'addRowAfter')}><BetweenHorizontalEnd size={17} /><span>{t('行を下に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'addColumnAfter')}><BetweenVerticalEnd size={17} /><span>{t('列を右に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'addRowBefore')}><BetweenHorizontalStart size={17} /><span>{t('行を上に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'addColumnBefore')}><BetweenVerticalStart size={17} /><span>{t('列を左に追加')}</span></button>
               <span className="tb-sep" aria-hidden />
-              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}><span>{t('行を削除')}</span></button>
-              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}><span>{t('列を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteRow')}><span>{t('行を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteColumn')}><span>{t('列を削除')}</span></button>
               <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => { if (confirm(t('この表を削除しますか？'))) editor.chain().focus().deleteTable().run(); }}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
             </div>
           )}
