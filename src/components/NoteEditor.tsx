@@ -25,12 +25,13 @@ import {
   GitBranch, X, Pencil, FolderInput, Check,
   Undo, Redo, Image as ImageIcon, Loader2, BookOpen, Compass,
   Search, ChevronUp, ChevronDown, SquareCheck, Plus, Table2,
-  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network,
+  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
 import IllustInsertSheet from './IllustInsertSheet';
+import ShareNoteSheet from './ShareNoteSheet';
 
 import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, IllustExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
 import { Table } from '@tiptap/extension-table';
@@ -155,6 +156,7 @@ export default function NoteEditor({ noteId, onClose, onSelectNote, embedded = f
   const [showColorMenu, setShowColorMenu] = useState(false);
   const [showMdHelp, setShowMdHelp] = useState(false);
   const [showIllustSheet, setShowIllustSheet] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   // The selection at the moment the color sheet opens. Opening the sheet
   // moves DOM focus to a toolbar button outside the editor, and by the time
   // a swatch is tapped, ProseMirror's selection has been observed to drift
@@ -424,8 +426,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       setNote(prev => {
         if (!prev || prev.id !== rec.id) return prev;
         const title = titleFocusedRef.current ? prev.title : rec.title;
-        if (title === prev.title && rec.folderId === prev.folderId) return prev;
-        return { ...prev, title, folderId: rec.folderId };
+        if (title === prev.title && rec.folderId === prev.folderId && rec.shareId === prev.shareId) return prev;
+        return { ...prev, title, folderId: rec.folderId, shareId: rec.shareId };
       });
       if (rec.type === 'handwriting') {
         if (!saveTimeoutRef.current && rec.content !== syncedContentRef.current) {
@@ -919,6 +921,14 @@ const searchInputRef = useRef<HTMLInputElement>(null);
 
             <button className="btn-tool" onClick={openSearch} title={t('メモ内検索')}><Search size={18} /></button>
             {!isEditMode && <>
+              {!isHandwriting && (
+                <button
+                  className={`btn-tool${note?.shareId ? ' active' : ''}`}
+                  onClick={() => setShowShare(true)}
+                  title={note?.shareId ? t('共有中') : t('共有')}
+                  aria-label={note?.shareId ? t('共有中') : t('共有')}
+                ><Users size={18} /></button>
+              )}
               <button className="btn-tool" onClick={() => setShowFolderPicker(true)} title={t('フォルダ移動')}><FolderInput size={18} /></button>
               <button className="btn-tool btn-tool-delete" onClick={deleteNote} title={t('削除')}><Trash2 size={18} /></button>
             </>}
@@ -1076,6 +1086,10 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                       </div>
                     </div>
                   </div>,
+                  document.body
+                )}
+                {showShare && note?.id != null && typeof document !== 'undefined' && createPortal(
+                  <ShareNoteSheet noteId={note.id} shareId={note.shareId || undefined} title={note.title} onClose={() => setShowShare(false)} />,
                   document.body
                 )}
                 {showIllustSheet && typeof document !== 'undefined' && createPortal(

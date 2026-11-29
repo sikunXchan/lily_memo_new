@@ -27,6 +27,8 @@ export interface Note {
   deletedAt?: number;
   /** shown at the top of the memo list (syncs like any other field) */
   pinned?: boolean;
+  /** set while this note is shared with other people (lib/noteShare.ts) */
+  shareId?: string;
 }
 
 export function newSyncId(): string {

@@ -1,0 +1,102 @@
+// メモ単位の共有（リンクを知っている人どうしで1つのメモを一緒に編集する）。
+//
+// 自分の全データを端末間で揃える /api/sync/live とは別物で、ここに置くのは
+// 共有されたメモ1つだけ。キーは推測できない共有ID（lib/noteShare.ts が作る）。
+//   lily:share:<id>:data  … メモ本体（gzip, lib/syncStore.ts）
+//   lily:share:<id>:ts    … 最後に変わった時刻（変更確認はこれだけを MGET で読む）
+// 最後の更新から TTL_S たつと消える。
+
+import { Redis } from '@upstash/redis';
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { packForStore, unpackFromStore } from '@/lib/syncStore';
+import { overlayQaChecks } from '@/lib/qaSync';
+
+let _redis: Redis | null = null;
+function getRedis(): Redis {
+  if (!_redis) {
+    _redis = new Redis({
+      url: (process.env.UPSTASH_REDIS_REST_URL ?? '').trim(),
+      token: (process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
+      enableAutoPipelining: false,
+    });
+  }
+  return _redis;
+}
+
+const TTL_S = 90 * 24 * 3600;          // 90 days after the last change
+const MAX_CONTENT = 3 * 1024 * 1024;  // 3 MB of note HTML
+const MAX_IDS = 50;
+
+export interface SharedNote {
+  title: string;
+  content: string;
+  updatedAt: number;
+  type?: string;
+}
+
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{16,48}$/.test(id);
+const dataKey = (id: string) => `lily:share:${id}:data`;
+const tsKey = (id: string) => `lily:share:${id}:ts`;
+
+function sameNote(a: SharedNote, b: SharedNote): boolean {
+  return a.title === b.title && a.content === b.content && a.updatedAt === b.updatedAt && (a.type ?? 'text') === (b.type ?? 'text');
+}
+
+// POST { id, note } — push this device's copy. Newest updatedAt wins; Q&A ✓
+// are merged per question either way (lib/qaSync.ts).
+export async function POST(req: NextRequest) {
+  let body: { id?: unknown; note?: Partial<SharedNote> };
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'invalid json' }, { status: 400 }); }
+  const id = body.id;
+  if (!validId(id)) return NextResponse.json({ error: 'invalid id' }, { status: 400 });
+  const n = body.note ?? {};
+  if (typeof n.content !== 'string' || typeof n.title !== 'string' || typeof n.updatedAt !== 'number') {
+    return NextResponse.json({ error: 'invalid note' }, { status: 400 });
+  }
+  if (n.content.length > MAX_CONTENT) return NextResponse.json({ error: 'note too large' }, { status: 413 });
+  const incoming: SharedNote = { title: n.title.slice(0, 500), content: n.content, updatedAt: n.updatedAt, type: typeof n.type === 'string' ? n.type : 'text' };
+
+  const redis = getRedis();
+  const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
+
+  let merged: SharedNote = incoming;
+  if (stored) {
+    const [win, lose] = incoming.updatedAt >= stored.updatedAt ? [incoming, stored] : [stored, incoming];
+    merged = { ...win, content: overlayQaChecks(win.content, lose.content) };
+    if (sameNote(merged, stored)) {
+      // Nothing new — just keep it alive.
+      await Promise.all([redis.expire(dataKey(id), TTL_S), redis.expire(tsKey(id), TTL_S)]);
+      return NextResponse.json({ ok: true, ts: stored.ts ?? 0, upToDate: sameNote(merged, incoming) });
+    }
+  }
+  const ts = Date.now();
+  await Promise.all([
+    redis.set(dataKey(id), packForStore({ ...merged, ts }), { ex: TTL_S }),
+    redis.set(tsKey(id), ts, { ex: TTL_S }),
+  ]);
+  return NextResponse.json({ ok: true, ts, upToDate: sameNote(merged, incoming) });
+}
+
+// GET ?ids=a,b&since=t1,t2 — one MGET of the small ts keys; only notes that
+// changed since the caller's ts are read and returned.
+export async function GET(req: NextRequest) {
+  const sp = new URL(req.url).searchParams;
+  const ids = (sp.get('ids') ?? '').split(',').filter(validId).slice(0, MAX_IDS);
+  const since = (sp.get('since') ?? '').split(',').map(Number);
+  if (ids.length === 0) return NextResponse.json({ items: [], missing: [] });
+
+  const redis = getRedis();
+  const tss = await redis.mget<(number | null)[]>(...ids.map(tsKey));
+  const items: { id: string; ts: number; note: SharedNote }[] = [];
+  const missing: string[] = [];
+  await Promise.all(ids.map(async (id, i) => {
+    const ts = Number(tss[i]);
+    if (!ts) { missing.push(id); return; }
+    if (ts <= (since[i] || 0)) return;
+    const note = unpackFromStore<SharedNote>(await redis.get(dataKey(id)));
+    if (note) items.push({ id, ts, note: { title: note.title, content: note.content, updatedAt: note.updatedAt, type: note.type } });
+    else missing.push(id);
+  }));
+  return NextResponse.json({ items, missing });
+}

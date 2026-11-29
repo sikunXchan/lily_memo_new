@@ -1191,6 +1191,23 @@ const EN: Record<string, string> = {
   "マイクにアクセスできませんでした。設定でマイクを許可してください。": "Could not access the microphone. Please allow microphone access in settings.",
   "文字起こしを取得できませんでした。もう一度お試しください。": "No transcript was captured. Please try again.",
   "まとめの生成に失敗しました": "Failed to generate the summary",
+  // メモの共有（ShareNoteSheet / MemoTreeScreen）
+  "共有": "Share",
+  "共有中": "Shared",
+  "このメモを共有": "Share this memo",
+  "共有リンクを作る": "Create share link",
+  "リンクを渡した人のメモ一覧にこのメモが追加されます。どちらが書き換えても、数秒でもう一方に反映されます。ほかのメモは共有されません。": "Whoever you give the link to gets this memo in their memo list. Edits on either side show up on the other within seconds. No other memos are shared.",
+  "このリンクを開いた人は、このメモを見て編集できます。": "Anyone who opens this link can view and edit this memo.",
+  "共有リンク": "Share link",
+  "リンクを送る": "Send link",
+  "共有をやめる": "Stop sharing",
+  "この端末では共有をやめます。相手のメモはそのまま残りますが、今後の変更はお互いに届かなくなります。": "This stops sharing on your side. The other person keeps their copy, but new changes will no longer reach each other.",
+  "共有リンクを作れませんでした。通信を確認してもう一度試してね。": "Couldn't create a share link. Check your connection and try again.",
+  "共有メモ": "Shared memo",
+  "共有されたメモを開く": "Open a shared memo",
+  "共有リンクを貼り付け": "Paste a share link",
+  "共有リンクの形が正しくありません。": "That doesn't look like a share link.",
+  "共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。": "Couldn't find the shared memo. The link may be wrong, or the share has expired.",
 };
 
 export function translate(

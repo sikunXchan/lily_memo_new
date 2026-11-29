@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Sidebar from '@/components/Sidebar';
 import { initLiveSync, stopLiveSync } from '@/lib/liveSync';
+import { initNoteShare, joinShare, parseShareInput } from '@/lib/noteShare';
+import { translate } from '@/lib/i18n';
 import { applyAppLang } from '@/lib/appLang';
 
 // Heavy components are loaded only when their tab is opened so the
@@ -83,6 +85,19 @@ export default function Home() {
     };
     applyLiveSync();
     window.addEventListener('lily-settings-changed', applyLiveSync);
+
+    // Shared notes (lib/noteShare.ts): keep shared memos in step with the
+    // people they're shared with, and open ?share=<id> links.
+    initNoteShare();
+    const sharedId = parseShareInput(window.location.search);
+    if (sharedId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('share');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      void joinShare(sharedId)
+        .then(id => { setActiveTab('memos'); setActiveNoteId(id); })
+        .catch(() => alert(translate('共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。')));
+    }
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
