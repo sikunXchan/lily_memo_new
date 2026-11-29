@@ -7,6 +7,8 @@
 
 import { softDeleteNote, restoreNote as restoreNoteRaw } from './db';
 import { withDb } from './dbHealth';
+import { askConfirm } from './confirm';
+import { translate } from './i18n';
 
 export const NOTE_DELETED_EVENT = 'lily-note-deleted';
 export const NOTE_DELETE_FAILED_EVENT = 'lily-note-delete-failed';
@@ -30,4 +32,11 @@ export async function deleteNoteWithUndo(id: number, title: string): Promise<boo
 
 export function restoreNote(id: number): Promise<void> {
   return withDb(() => restoreNoteRaw(id));
+}
+
+/** Ask first (in-app dialog), then delete. Resolves true only when deleted. */
+export async function confirmAndDeleteNote(id: number, title: string): Promise<boolean> {
+  const name = title || translate('無題のメモ');
+  const ok = await askConfirm(translate('「{title}」を削除しますか？', { title: name }), translate('削除'), true);
+  return ok ? deleteNoteWithUndo(id, title) : false;
 }

@@ -19,7 +19,7 @@ import { Color } from '@tiptap/extension-color';
 import { common, createLowlight } from 'lowlight';
 import { useEffect, useState, useRef, useCallback, Component, type ErrorInfo, type ReactNode } from 'react';
 import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING } from '@/lib/db';
-import { deleteNoteWithUndo } from '@/lib/noteDelete';
+import { confirmAndDeleteNote } from '@/lib/noteDelete';
 import {
   ArrowLeft, Trash2,
   BarChart3, Binary,
@@ -772,7 +772,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   // and returned false, so nothing was deleted. Delete now; the toast offers 元に戻す.
   const deleteNote = async () => {
     // Close only when it really was deleted (a failure is shown in the toast).
-    if (await deleteNoteWithUndo(noteId, note?.title ?? '')) onClose?.();
+    if (await confirmAndDeleteNote(noteId, note?.title ?? '')) onClose?.();
   };
 
   const dispatchSearch = useCallback((query: string, index: number) => {

@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin, Link2, Users,
   MoreHorizontal, Trash2,
 } from 'lucide-react';
 import { db, newSyncId } from '@/lib/db';
-import { deleteNoteWithUndo } from '@/lib/noteDelete';
+import { confirmAndDeleteNote } from '@/lib/noteDelete';
 import type { Folder as FolderType, Note } from '@/lib/db';
 import { useT, translate } from '@/lib/i18n';
 import { getAppLang } from '@/lib/appLang';
@@ -118,11 +119,15 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
     await db.notes.update(n.id, { pinned: !n.pinned, updatedAt: Date.now() });
   }, []);
 
-  const [rowMenu, setRowMenu] = useState<{ id: number; up: boolean } | null>(null);
+  // The row's … menu is drawn in a portal on <body> at the button's position.
+  // Inside the list it sat under the full-screen close layer for memos in a
+  // folder (the folder card's backdrop-filter makes its own stacking layer),
+  // so tapping 削除 only closed the menu.
+  const [rowMenu, setRowMenu] = useState<{ id: number; up: boolean; right: number; y: number } | null>(null);
   // Deletes right away; the toast at the bottom offers 元に戻す (lib/noteDelete.ts).
   const deleteNote = async (n: Note) => {
     if (n.id == null) return;
-    await deleteNoteWithUndo(n.id, n.title);
+    await confirmAndDeleteNote(n.id, n.title);
   };
 
   const renderRow = (n: Note, inFolder?: boolean) => {
@@ -146,22 +151,31 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           onClick={e => {
             if (open) { setRowMenu(null); return; }
             const r = e.currentTarget.getBoundingClientRect();
-            setRowMenu({ id: n.id!, up: r.bottom > window.innerHeight - 160 });
+            const up = r.bottom > window.innerHeight - 160;
+            setRowMenu({ id: n.id!, up, right: Math.max(8, window.innerWidth - r.right + 4), y: up ? window.innerHeight - r.top - 6 : r.bottom - 6 });
           }}
           aria-label={t('その他の操作')}
           aria-expanded={open}
         >
           <MoreHorizontal size={18} />
         </button>
-        {open && (
-          <div className={`mt-menu${rowMenu!.up ? ' up' : ''}`} role="menu">
-            <button className="mt-mi" onClick={() => { setRowMenu(null); void togglePin(n); }}>
-              <Pin size={16} />{n.pinned ? t('ピン留めを外す') : t('ピン留め')}
-            </button>
-            <button className="mt-mi danger" onClick={() => { setRowMenu(null); void deleteNote(n); }}>
-              <Trash2 size={16} />{t('削除')}
-            </button>
-          </div>
+        {open && typeof document !== 'undefined' && createPortal(
+          <>
+            <div className="mt-menu-backdrop" onClick={() => setRowMenu(null)} />
+            <div
+              className="mt-menu"
+              role="menu"
+              style={rowMenu!.up ? { right: rowMenu!.right, bottom: rowMenu!.y } : { right: rowMenu!.right, top: rowMenu!.y }}
+            >
+              <button className="mt-mi" onClick={() => { setRowMenu(null); void togglePin(n); }}>
+                <Pin size={16} />{n.pinned ? t('ピン留めを外す') : t('ピン留め')}
+              </button>
+              <button className="mt-mi danger" onClick={() => { setRowMenu(null); void deleteNote(n); }}>
+                <Trash2 size={16} />{t('削除')}
+              </button>
+            </div>
+          </>,
+          document.body,
         )}
       </div>
     );
@@ -557,7 +571,6 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           cursor: pointer; font-family: inherit;
         }
       `}</style>
-      {rowMenu && <div className="mt-menu-backdrop" onClick={() => setRowMenu(null)} />}
       {/* rows are built by renderRow(), outside styled-jsx's scoping */}
       <style jsx global>{`
         .mt-row {
@@ -600,14 +613,13 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           color: #9a8d90; cursor: pointer;
         }
         .mt-more.on, .mt-more:active { background: rgba(255,182,193,.14); }
-        .mt-menu-backdrop { position: fixed; inset: 0; z-index: 20; }
+        .mt-menu-backdrop { position: fixed; inset: 0; z-index: 2400; }
         .mt-menu {
-          position: absolute; right: 4px; top: calc(100% - 6px); z-index: 31;
+          position: fixed; z-index: 2401;
           min-width: 180px; padding: 6px; border-radius: 14px;
           background: var(--background, #fffdf6); border: 1px solid var(--border, rgba(0,0,0,.08));
           box-shadow: 0 8px 28px rgba(0,0,0,.14);
         }
-        .mt-menu.up { top: auto; bottom: calc(100% - 6px); }
         .mt-mi {
           width: 100%; display: flex; align-items: center; gap: 10px;
           height: 42px; padding: 0 10px; border: none; background: none; border-radius: 9px;

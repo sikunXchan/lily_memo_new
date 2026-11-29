@@ -1240,6 +1240,7 @@ const EN: Record<string, string> = {
   "今のセル": "Current cell",
   "「{title}」を削除しました": "Deleted “{title}”",
   "削除できませんでした": "Couldn't delete",
+  "「{title}」を削除しますか？": "Delete “{title}”?",
   "共有中（リンクを表示）": "Shared (show link)",
   "このメモは大きすぎて共有できません（画像が多いメモなど）。": "This memo is too large to share (for example, many images).",
   "共有に使うサーバーの利用上限に達しています。しばらくしてから試してね。": "The sharing server has reached its usage limit. Please try again later.",
