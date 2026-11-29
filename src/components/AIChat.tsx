@@ -6,9 +6,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Sparkles, Send, ChevronDown, ChevronUp, RotateCcw,
   Paperclip, X, Search,
-  FileDown, Wand2, Download, Pencil, ArrowLeft,
+  FileDown, Download, Pencil, ArrowLeft,
   Save, History, Trash2, Wrench, MoreVertical, PencilLine,
-  NotebookText, Check, Maximize2, Coins, GraduationCap,
+  NotebookText, Check, Maximize2, Coins, GraduationCap, Network,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 
@@ -50,7 +50,7 @@ import { getEffectiveApiKey, getAppLang, getUserName } from '@/lib/appLang';
 import { useCharacterSkin, AvatarFrame } from '@/components/CharacterSkinContext';
 import { FigureLightbox } from '@/components/FigureLightbox';
 import {
-  hasTokenBudget, deductTokens, getRemainingTokens, getPlan, PLAN_DAILY_TOKENS, PLAN_LABEL,
+  hasTokenBudget, deductTokens, getRemainingTokens, getPlan, PLAN_LABEL,
   getTicketLimit, getTicketsLeft, consumeTicket, type TicketMode, formatTokens,
   type ResponseMode, tokenCost, estimatedMinCost,
 } from '@/lib/points';
@@ -193,97 +193,6 @@ function ticketModeLabel(mode: TicketMode): string {
   if (mode === 'ultra') return 'Ultra思考モード';
   if (mode === 'thinking') return '思考モード';
   return '安定モード';
-}
-
-const QUOTES_JA: { text: string; author: string }[] = [
-  { text: '天才とは、1%のひらめきと99%の努力だ。', author: 'トーマス・エジソン' },
-  { text: '千里の道も一歩から。', author: '老子' },
-  { text: '成功の秘訣は、始めることだ。', author: 'マーク・トウェイン' },
-  { text: '困難の中に機会がある。', author: 'アルバート・アインシュタイン' },
-  { text: '明日死ぬと思って生きなさい。永遠に生きると思って学びなさい。', author: 'マハトマ・ガンジー' },
-  { text: '教育は、世界を変えるために使える最も強力な武器だ。', author: 'ネルソン・マンデラ' },
-  { text: '学ぶことをやめたとき、人は老いる。', author: 'ヘンリー・フォード' },
-  { text: '今日できることを明日に延ばすな。', author: 'ベンジャミン・フランクリン' },
-  { text: '成功とは、失敗から失敗へ、熱意を失わずに進むことだ。', author: 'ウィンストン・チャーチル' },
-  { text: 'どれだけ遅くとも、止まらない限り問題はない。', author: '孔子' },
-  { text: '夢を見ることができれば、それは実現できる。', author: 'ウォルト・ディズニー' },
-  { text: '偉大であるためには、まず始めなければならない。', author: 'ジグ・ジグラー' },
-  { text: '努力する人は希望を語り、怠ける人は不満を語る。', author: '井上靖' },
-  { text: '他人が諦めるところから、本当の努力が始まる。', author: '大谷翔平' },
-  { text: '不可能とは、小さな人間の言葉だ。', author: 'ムハマド・アリ' },
-  { text: '失敗は成功のもと。', author: 'ことわざ' },
-  { text: '一つのドアが閉まれば、別のドアが開く。', author: 'アレクサンダー・グラハム・ベル' },
-  { text: '人生でもっとも大切なことは、才能を生かすことではなく、才能を与えられるほど努力することだ。', author: 'ソフィア・ローレン' },
-  { text: '自分自身を信じなさい。あなたの力は、あなたが思っているよりずっと大きい。', author: 'テオドール・ルーズベルト' },
-  { text: '昨日の自分より成長していれば、それで十分だ。', author: '武者小路実篤' },
-  { text: '私は失敗したことがない。ただ、1万通りのうまくいかない方法を見つけただけだ。', author: 'トーマス・エジソン' },
-  { text: '生きるとは呼吸することではない。行動することだ。', author: 'ジャン＝ジャック・ルソー' },
-  { text: '為せば成る、為さねば成らぬ何事も。', author: '上杉鷹山' },
-  { text: '七転び八起き。', author: 'ことわざ' },
-  { text: '好きこそものの上手なれ。', author: 'ことわざ' },
-  { text: '人間の真価は、その人が死んだとき、何を残したかではなく、何を生きたかにある。', author: 'アインシュタイン' },
-  { text: 'やってみせ、言って聞かせて、させてみせ、ほめてやらねば人は動かじ。', author: '山本五十六' },
-  { text: '継続は力なり。', author: 'ことわざ' },
-  { text: '今日という日は、残りの人生の最初の日である。', author: 'チャールズ・ディードリッヒ' },
-  { text: '知識への投資は、常に最高の利息を生む。', author: 'ベンジャミン・フランクリン' },
-  { text: '小さいことを積み重ねるのが、とんでもないところへ行くただ一つの道。', author: 'イチロー' },
-  { text: '人生において重要なのは、生きることそのものではなく、よく生きることだ。', author: 'ソクラテス' },
-  { text: '最大の栄光は、決して転ばないことではなく、転ぶたびに起き上がることにある。', author: 'ネルソン・マンデラ' },
-  { text: '想像力は知識より重要だ。', author: 'アルベルト・アインシュタイン' },
-  { text: 'チャンスは、苦境の最中に見出される。', author: 'アルベルト・アインシュタイン' },
-  { text: 'すべての偉業は、不可能だと言われることから始まった。', author: 'ルイ・パスツール' },
-  { text: '時は金なり。', author: 'ベンジャミン・フランクリン' },
-  { text: '行動なき夢は、ただの白昼夢に過ぎない。', author: '日本のことわざ' },
-  { text: '辛抱する木に金がなる。', author: 'ことわざ' },
-  { text: '初心忘るべからず。', author: '世阿弥' },
-];
-
-const QUOTES_EN: { text: string; author: string }[] = [
-  { text: 'Genius is one percent inspiration and ninety-nine percent perspiration.', author: 'Thomas Edison' },
-  { text: 'A journey of a thousand miles begins with a single step.', author: 'Lao Tzu' },
-  { text: 'The secret of getting ahead is getting started.', author: 'Mark Twain' },
-  { text: 'In the middle of every difficulty lies opportunity.', author: 'Albert Einstein' },
-  { text: 'Live as if you were to die tomorrow. Learn as if you were to live forever.', author: 'Mahatma Gandhi' },
-  { text: 'Education is the most powerful weapon you can use to change the world.', author: 'Nelson Mandela' },
-  { text: 'Anyone who stops learning is old, whether at twenty or eighty.', author: 'Henry Ford' },
-  { text: "Don't put off until tomorrow what you can do today.", author: 'Benjamin Franklin' },
-  { text: 'Success is not final, failure is not fatal — it is the courage to continue that counts.', author: 'Winston Churchill' },
-  { text: 'It does not matter how slowly you go as long as you do not stop.', author: 'Confucius' },
-  { text: 'All our dreams can come true, if we have the courage to pursue them.', author: 'Walt Disney' },
-  { text: "You don't have to be great to start, but you have to start to be great.", author: 'Zig Ziglar' },
-  { text: 'The only way to do great work is to love what you do.', author: 'Steve Jobs' },
-  { text: 'The harder you work for something, the greater you will feel when you achieve it.', author: 'Anonymous' },
-  { text: 'Impossible is a word found only in the dictionary of fools.', author: 'Muhammad Ali' },
-  { text: 'Failure is the mother of success.', author: 'Proverb' },
-  { text: 'When one door closes, another opens.', author: 'Alexander Graham Bell' },
-  { text: 'Believe in yourself and all that you are. Know that there is something inside you that is greater than any obstacle.', author: 'Christian D. Larson' },
-  { text: 'Do what you can, with what you have, where you are.', author: 'Theodore Roosevelt' },
-  { text: 'You are never too old to set another goal or to dream a new dream.', author: 'C.S. Lewis' },
-  { text: "I have not failed. I've just found 10,000 ways that won't work.", author: 'Thomas Edison' },
-  { text: 'The future belongs to those who believe in the beauty of their dreams.', author: 'Eleanor Roosevelt' },
-  { text: 'Whether you think you can or you think you can\'t, you\'re right.', author: 'Henry Ford' },
-  { text: 'The expert in anything was once a beginner.', author: 'Helen Hayes' },
-  { text: 'Learning never exhausts the mind.', author: 'Leonardo da Vinci' },
-  { text: 'The beautiful thing about learning is that no one can take it away from you.', author: 'B.B. King' },
-  { text: 'Strive for progress, not perfection.', author: 'Anonymous' },
-  { text: 'Continuous effort is the key to unlocking our potential.', author: 'Winston Churchill' },
-  { text: 'Today is the first day of the rest of your life.', author: 'Charles Dederich' },
-  { text: 'An investment in knowledge pays the best interest.', author: 'Benjamin Franklin' },
-  { text: 'Push yourself, because no one else is going to do it for you.', author: 'Anonymous' },
-  { text: 'Great things never come from comfort zones.', author: 'Anonymous' },
-  { text: 'Imagination is more important than knowledge.', author: 'Albert Einstein' },
-  { text: 'The greatest glory in living lies not in never falling, but in rising every time we fall.', author: 'Nelson Mandela' },
-  { text: 'Quality is not an act, it is a habit.', author: 'Aristotle' },
-  { text: 'The roots of education are bitter, but the fruit is sweet.', author: 'Aristotle' },
-  { text: 'Start where you are. Use what you have. Do what you can.', author: 'Arthur Ashe' },
-  { text: 'The only limit to our realization of tomorrow is our doubts of today.', author: 'Franklin D. Roosevelt' },
-  { text: 'Knowing is not enough; we must apply. Willing is not enough; we must do.', author: 'Bruce Lee' },
-];
-
-function getDailyQuote(lang: string): { text: string; author: string } {
-  const quotes = lang === 'en' ? QUOTES_EN : QUOTES_JA;
-  const dayIndex = Math.floor(Date.now() / 86400000);
-  return quotes[dayIndex % quotes.length];
 }
 
 type QAKind = 'qa' | 'fill' | 'order' | 'choice' | 'truefalse' | 'flash';
@@ -3061,6 +2970,12 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
     );
   }
 
+  const responseModeLabel = lilyLegacy ? '古いモード'
+    : economy ? '軽量モード'
+    : lilyUltraThinking ? 'Ultra思考モード'
+    : lilyThinking ? '思考モード'
+    : '安定モード';
+
   if (showLesson) {
     return (
       <LessonScreen
@@ -3102,7 +3017,7 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
           </AvatarFrame>
           <div>
             <div className="header-title">Lily</div>
-            <div className="header-sub">{t('AIアシスタント ✨')}</div>
+            <div className="header-sub">{t(responseModeLabel)}{webSearch ? ` · ${t('ネット検索')}` : ''}</div>
           </div>
         </div>
         <div className="header-right">
@@ -3171,6 +3086,9 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
                     <span className="hmi-state">{ticketStateText(lilyUltraThinking, ultraTicketsLeft, ultraTicketLimit)}</span>
                   </button>
                   <div className="header-menu-divider" />
+                  <button className="header-menu-item" onClick={() => { setShowHeaderMenu(false); setShowLesson(true); }}>
+                    <GraduationCap size={15} />{t('授業を受ける')}
+                  </button>
                   {messages.length > 0 && (
                     <button className="header-menu-item" onClick={() => { handleSaveChat(); setShowHeaderMenu(false); }}>
                       <Save size={15} />{t('この会話を保存')}
@@ -3276,70 +3194,38 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
 
       <div className="messages-list">
         {messages.length === 0 && (
-          <div className="welcome-lily-wrap">
-            <div className="welcome-lily-stage">
-              <span className="welcome-halo" />
+          <div className="ai-start">
+            <div className="ai-start-head">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={lilyAvatarSrc('/9D507C9A-09F0-4B05-9F41-612FBD120675.png')} alt="Lily" className="welcome-lily" />
+              <img src={lilyAvatarSrc('/9D507C9A-09F0-4B05-9F41-612FBD120675.png')} alt="" className="ai-start-avatar" />
+              <p className="ai-start-greet">{t('何を手伝おうか？')}</p>
             </div>
-            {economy && (
-              <div className="welcome-mode-notice">
-                {t('デフォルトが軽量モードになっているため、品質が低下しています。品質が低下したもしくはより高性能なモデルを使用したいと感じた場合は、チャット右上からモードを変更してください。')}
-              </div>
-            )}
-            {lilyLegacy && (
-              <div className="welcome-mode-notice legacy">
-                {t('「古いモード」を使用中です。品質は lily-memo-2.0 version のままですが、どのプランでも無制限に使え、トークン消費は通常の0.1倍です。')}
-              </div>
-            )}
-            <button className="welcome-mode-cta" onClick={() => setShowHeaderMenu(true)}>
-              <span className="welcome-mode-cta-emoji">🎁</span>
-              <span className="welcome-mode-cta-text">
-                <strong>{t('モード機能、知ってる？')}</strong>
-                {t('「軽量モード」と「古いモード」はどのプランでも無制限。右上の ⋮ から切り替えできます。')}
-              </span>
+            <div className="ai-start-list">
+              <button className="ai-start-item" onClick={() => setShowLesson(true)}>
+                <span className="ai-start-ic"><GraduationCap size={18} /></span>
+                <span className="ai-start-txt"><strong>{t('授業を受ける')}</strong><small>{t('テーマや資料から、Lily が1対1で順番に教えてくれる')}</small></span>
+              </button>
+              <button className="ai-start-item" onClick={() => setShowContextPanel(true)}>
+                <span className="ai-start-ic"><NotebookText size={18} /></span>
+                <span className="ai-start-txt"><strong>{t('メモについて聞く')}</strong><small>{t('メモを選ぶと、その内容をふまえて答える')}</small></span>
+              </button>
+              <button className="ai-start-item" onClick={() => { fillInput(t('〇〇の問題を5問作って')); }}>
+                <span className="ai-start-ic"><PencilLine size={18} /></span>
+                <span className="ai-start-txt"><strong>{t('問題を作ってもらう')}</strong><small>{t('一問一答・選択・記述など')}</small></span>
+              </button>
+              <button className="ai-start-item" onClick={() => { fillInput(t('〇〇の仕組みを図解して')); }}>
+                <span className="ai-start-ic"><Network size={18} /></span>
+                <span className="ai-start-txt"><strong>{t('図解してもらう')}</strong><small>{t('流れ図・イラスト図解・グラフ')}</small></span>
+              </button>
+            </div>
+            <button className="ai-start-status" onClick={() => setShowHeaderMenu(true)}>
+              <span>{t(responseModeLabel)}</span>
+              <span className="ai-start-dot">·</span>
+              <span>{t('今日の残り {n} tok', { n: formatTokens(getRemainingTokens()) })}</span>
+              <span className="ai-start-dot">·</span>
+              <span>{PLAN_LABEL[getPlan()]}</span>
+              <ChevronDown size={13} />
             </button>
-            {(() => {
-              const wPlan = getPlan();
-              const wDaily = PLAN_DAILY_TOKENS[wPlan];
-              const wRemaining = getRemainingTokens();
-              const wPct = Math.max(0, Math.min(100, (wRemaining / wDaily) * 100));
-              const R = 36;
-              const circ = 2 * Math.PI * R;
-              const dash = circ * (wPct / 100);
-              const color = wPct > 50 ? 'var(--primary,#f06292)' : wPct > 20 ? '#f59e0b' : '#ef4444';
-              return (
-                <div className="pt-gauge-wrap">
-                  <svg className="pt-gauge-svg" viewBox="0 0 88 88" width="88" height="88">
-                    <circle cx="44" cy="44" r={R} fill="none" stroke="var(--border,#eee)" strokeWidth="7" />
-                    <circle
-                      cx="44" cy="44" r={R} fill="none"
-                      stroke={color} strokeWidth="7"
-                      strokeLinecap="round"
-                      strokeDasharray={`${dash} ${circ}`}
-                      transform="rotate(-90 44 44)"
-                      style={{ transition: 'stroke-dasharray 0.6s ease, stroke 0.4s ease' }}
-                    />
-                  </svg>
-                  <div className="pt-gauge-inner">
-                    <span className="pt-gauge-num">{formatTokens(wRemaining)}</span>
-                    <span className="pt-gauge-label">tok</span>
-                  </div>
-                  <div className="pt-gauge-plan">{PLAN_LABEL[wPlan]}</div>
-                </div>
-              );
-            })()}
-            {(() => {
-              const q = getDailyQuote(getAppLang());
-              return (
-                <div className="welcome-quote">
-                  <span className="welcome-quote-mark">&ldquo;</span>
-                  <span className="welcome-quote-label">{t('今日の一言')}</span>
-                  <p className="welcome-quote-text">{q.text}</p>
-                  <p className="welcome-quote-author">— {q.author}</p>
-                </div>
-              );
-            })()}
           </div>
         )}
         {messages.map((msg, idx) => {
@@ -3397,7 +3283,6 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
         </button>
         {!toolsCollapsed && (
           <>
-            <span className="qa-label">{t('スキル')}</span>
             {skills.map(sk => (
               <button
                 key={sk.id}
@@ -3406,6 +3291,13 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
                 title={sk.instructions.slice(0, 80)}
               >
                 {sk.emoji} {sk.name}{sk.references.length > 0 ? ' 📎' : ''}{activeSkillId === sk.id ? ' ✓' : ''}
+              </button>
+            ))}
+            {/* Shortcuts (one-tap canned prompts) share this row instead of a second one. */}
+            {getAppLang() !== 'en' && shortcuts.length > 0 && skills.length > 0 && <span className="qa-sep" aria-hidden />}
+            {getAppLang() !== 'en' && shortcuts.map(sc => (
+              <button key={sc.id} className="quick-chip sc-chip" onClick={() => fillInput(sc.prompt)} disabled={isLoading}>
+                {sc.label}
               </button>
             ))}
           </>
@@ -3455,17 +3347,6 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
         </div>
       )}
 
-      {/* Shortcuts: one-tap canned prompts (user-editable). Hidden in EN mode or when none added. */}
-      {!toolsCollapsed && getAppLang() !== 'en' && shortcuts.length > 0 && (
-        <div className="quick-actions">
-          <Wand2 size={14} className="qa-wand" />
-          {shortcuts.map(sc => (
-            <button key={sc.id} className="quick-chip" onClick={() => fillInput(sc.prompt)} disabled={isLoading}>
-              {sc.label}
-            </button>
-          ))}
-        </div>
-      )}
 
       {(attachments.length > 0 || fileError) && (
         <div className="att-bar">
@@ -3532,7 +3413,7 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
         <textarea
           ref={textareaRef}
           className="chat-input"
-          placeholder={t('Lily に話しかける...（Enter で改行 / 送信はボタン）')}
+          placeholder={t('Lily に話しかける')}
           value={input}
           onChange={e => { setInput(e.target.value); autoResizeTextarea(); }}
           rows={1}
@@ -3714,80 +3595,22 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
         .ctx-done { margin-left: auto; padding: 7px 20px; border: none; border-radius: 10px; background: var(--primary); color: #fff; font-size: .84rem; font-weight: 700; cursor: pointer; }
         .ctx-done:hover { filter: brightness(1.1); }
         .messages-list { flex: 1; overflow-y: auto; padding: 16px 14px; display: flex; flex-direction: column; gap: 14px; padding-bottom: 20px; }
-        .welcome-lily-wrap { display: flex; flex-direction: column; align-items: center; padding: 32px 0 10px; gap: 20px; animation: welcome-in 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-        @keyframes welcome-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-        .pt-gauge-wrap {
-          position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
-          /* Fully opaque (was see-through, unreadable over a skin's background image). */
-          background: var(--background); border-radius: 22px; padding: 14px 24px 10px;
-          box-shadow: 0 8px 24px -10px rgba(0,0,0,0.18);
-        }
-        .pt-gauge-svg { display: block; filter: drop-shadow(0 2px 8px color-mix(in srgb, var(--primary) 30%, transparent)); }
-        .pt-gauge-inner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -52%); display: flex; flex-direction: column; align-items: center; line-height: 1; }
-        .pt-gauge-num { font-size: 1.15rem; font-weight: 800; color: var(--text,#333); }
-        .pt-gauge-label { font-size: 0.6rem; font-weight: 700; color: var(--text-muted,#888); letter-spacing: 0.05em; }
-        .pt-gauge-plan { font-size: 0.65rem; font-weight: 700; color: var(--primary); letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.85; }
-        .welcome-lily-stage { position: relative; display: flex; justify-content: center; align-items: center; }
-        .welcome-halo {
-          position: absolute; width: 180px; height: 180px; border-radius: 50%;
-          background: radial-gradient(circle, color-mix(in srgb, var(--primary) 38%, transparent) 0%, transparent 68%);
-          filter: blur(14px); animation: halo-pulse 4s ease-in-out infinite;
-        }
-        @keyframes halo-pulse { 0%, 100% { transform: scale(1); opacity: 0.75; } 50% { transform: scale(1.15); opacity: 1; } }
-        .welcome-lily { position: relative; width: 142px; height: auto; object-fit: contain; animation: float 3.4s ease-in-out infinite; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.18)); }
-        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
-        .welcome-mode-notice {
-          max-width: 320px; margin: 0 14px; padding: 10px 14px; text-align: center;
-          border-radius: 14px; font-size: 0.74rem; line-height: 1.6; font-weight: 600;
-          /* Mixed with var(--background) (always opaque), not transparent, so
-             this stays readable even when a skin's scenic background image
-             shows behind the container — not just the plain default color. */
-          color: #92680b; background: color-mix(in srgb, #f59e0b 22%, var(--background));
-          border: 1px solid color-mix(in srgb, #f59e0b 40%, transparent);
-        }
-        .welcome-mode-notice.legacy {
-          color: #4338ca; background: color-mix(in srgb, #6366f1 20%, var(--background));
-          border-color: color-mix(in srgb, #6366f1 40%, transparent);
-        }
-        .welcome-mode-cta {
-          display: flex; align-items: center; gap: 11px; text-align: left; cursor: pointer;
-          max-width: 340px; margin: 0 14px; padding: 12px 15px; border-radius: 16px;
-          background: linear-gradient(120deg, color-mix(in srgb, #22c55e 20%, var(--background)), color-mix(in srgb, var(--primary) 20%, var(--background)));
-          border: 1px solid color-mix(in srgb, #22c55e 42%, transparent);
-          transition: transform 0.12s ease, filter 0.15s ease;
-        }
-        .welcome-mode-cta:hover { filter: brightness(1.04); transform: translateY(-1px); }
-        .welcome-mode-cta:active { transform: scale(0.99); }
-        .welcome-mode-cta-emoji { font-size: 1.5rem; flex-shrink: 0; }
-        .welcome-mode-cta-text { display: flex; flex-direction: column; gap: 2px; font-size: 0.74rem; line-height: 1.55; font-weight: 600; color: var(--foreground); }
-        .welcome-mode-cta-text strong { font-size: 0.84rem; font-weight: 800; color: #15803d; }
-        .welcome-quote {
-          position: relative; max-width: 320px; margin: 0 14px; padding: 22px 22px 18px;
-          text-align: center; border-radius: 20px;
-          background: color-mix(in srgb, var(--card, var(--background)) 82%, transparent);
-          border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
-          box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--primary) 40%, transparent), inset 0 1px 0 rgba(255,255,255,0.06);
-          backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); overflow: hidden;
-        }
-        .welcome-quote::before {
-          content: ''; position: absolute; inset: 0; pointer-events: none;
-          background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 10%, transparent) 0%, transparent 55%);
-        }
-        .welcome-quote-mark {
-          position: absolute; top: -6px; left: 14px; font-size: 4rem; line-height: 1;
-          font-family: Georgia, 'Times New Roman', serif;
-          color: color-mix(in srgb, var(--primary) 28%, transparent); user-select: none; pointer-events: none;
-        }
-        .welcome-quote-label {
-          position: relative; display: inline-block; margin-bottom: 10px;
-          font-size: 0.64rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
-          color: var(--primary); opacity: 0.85;
-        }
-        .welcome-quote-text { position: relative; font-size: 0.92rem; line-height: 1.7; color: var(--fg); font-weight: 600; margin: 0 0 10px; }
-        .welcome-quote-author { position: relative; font-size: 0.76rem; color: var(--fg-muted); font-weight: 600; margin: 0; }
-        .suggestions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 400px; }
-        .suggestion-chip { background: color-mix(in srgb, var(--primary) 12%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); color: var(--primary); border-radius: 20px; padding: 6px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
-        .suggestion-chip:hover { background: var(--primary); color: white; }
+        .ai-start { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 560px; margin: auto; padding: 12px 0; }
+        .ai-start-head { display: flex; align-items: center; gap: 12px; }
+        .ai-start-avatar { width: 44px; height: 44px; object-fit: contain; border-radius: 50%; background: color-mix(in srgb, var(--accent) 60%, var(--background)); }
+        .ai-start-greet { margin: 0; font-size: 1.15rem; font-weight: 800; color: var(--foreground); }
+        .ai-start-list { display: flex; flex-direction: column; border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 14px; overflow: hidden; background: var(--background); }
+        .ai-start-item { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: none; border-radius: 0; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
+        .ai-start-item:first-child { border-top: none; }
+        .ai-start-item:active { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+        .ai-start-ic { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+        .ai-start-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+        .ai-start-txt strong { font-size: 0.92rem; font-weight: 700; }
+        .ai-start-txt small { font-size: 0.74rem; color: var(--fg-muted); line-height: 1.45; }
+        .ai-start-status { align-self: center; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; border: none; background: none; padding: 6px 8px; font: inherit; font-size: 0.74rem; font-weight: 600; color: var(--fg-muted); cursor: pointer; }
+        .ai-start-dot { opacity: 0.6; }
+        .qa-sep { flex-shrink: 0; width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+        .sc-chip { color: var(--fg-muted); }
         .quick-actions { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--border); background: var(--accent); overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; flex-shrink: 0; }
         .quick-actions::-webkit-scrollbar { display: none; }
         .quick-actions :global(.qa-wand) { color: var(--primary); flex-shrink: 0; }
