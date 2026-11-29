@@ -1143,7 +1143,8 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
       <style jsx>{`
         .st-container { display:flex; flex-direction:column; height:100%; background:var(--background); overflow:hidden; position:relative; }
         .st-header { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--border); background:var(--glass-tint,rgba(255,255,255,0.9)); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); flex-shrink:0; }
-        .st-back { width:34px; height:34px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:var(--accent); border:1px solid var(--border); color:var(--foreground); cursor:pointer; flex-shrink:0; }
+        /* shared back-button look (same on every screen) */
+        .st-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .st-back:hover { opacity:.75; }
         .st-title { font-size:.9rem; font-weight:800; color:var(--foreground); flex:1; }
         .st-tabs { display:flex; gap:4px; }

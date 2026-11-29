@@ -1,13 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  X, Upload, FileText, Link as LinkIcon, ExternalLink,
-  ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock,
-  Play, Pause, RotateCcw, RotateCw,
-  Image as ImageIcon, Plus, Maximize2, Minimize2,
-  FileDown, Home, ArrowLeft,
-} from 'lucide-react';
+import { X, Upload, FileText, Link as LinkIcon, ExternalLink, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Clock, Play, Pause, RotateCcw, RotateCw, Image as ImageIcon, Plus, Maximize2, Minimize2, FileDown, ArrowLeft } from 'lucide-react';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { registerPdfProvider } from '@/lib/pdfBridge';
@@ -526,8 +520,8 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
         {/* Top bar */}
         {!isAppFullscreen && <div className="pdf-top-bar">
           {onSwitchTab && (
-            <button className="pdf-text-btn" onClick={() => onSwitchTab('memos')} title={t('ホーム')}>
-              <Home size={16} /><span>{t('ホーム')}</span>
+            <button className="pdf-home-back" onClick={() => onSwitchTab('memos')} aria-label={t('ホームに戻る')} title={t('ホームに戻る')}>
+              <ArrowLeft size={18} />
             </button>
           )}
           <button className="pdf-text-btn" onClick={closePDF}>
@@ -735,6 +729,7 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
             white-space:nowrap; cursor:pointer; transition:background 0.15s;
           }
           .pdf-text-btn:hover { background:var(--accent); }
+          .pdf-home-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
           .pdf-icon-btn {
             width:36px; height:36px; display:flex; align-items:center;
             justify-content:center; background:transparent; color:var(--foreground);
@@ -1000,11 +995,8 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
           display:flex; flex-direction:column; gap:20px;
         }
         .pdf-top { display:flex; align-items:center; gap:10px; }
-        .pdf-home-back {
-          width:38px; height:38px; flex-shrink:0; display:grid; place-items:center;
-          background:var(--accent); border:1px solid var(--border); border-radius:12px;
-          color:var(--foreground); cursor:pointer; padding:0;
-        }
+        /* shared back-button look (same on every screen) */
+        .pdf-home-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .pdf-title { margin:0; font-size:1.25rem; font-weight:800; color:var(--foreground); }
         .pdf-desc { margin:-12px 2px 0; font-size:0.78rem; line-height:1.6; color:var(--fg-muted); }
         .btn-upload {

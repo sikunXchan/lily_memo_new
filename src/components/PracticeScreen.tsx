@@ -2054,7 +2054,8 @@ function PracticeStyles() {
 
   .ps-root { flex: 1; display: flex; flex-direction: column; background: var(--background); overflow: hidden; }
   .ps-header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--background); flex-shrink: 0; }
-  .ps-back { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--accent); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--primary); flex-shrink: 0; }
+  /* shared back-button look (same on every screen) */
+  .ps-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .ps-head-ic { color: var(--primary); }
   .ps-title { font-size: 18px; font-weight: 800; background: var(--primary); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .ps-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; -webkit-overflow-scrolling: touch; }

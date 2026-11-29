@@ -3462,7 +3462,8 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
       <style jsx>{`
         .ai-chat-container { display: flex; flex-direction: column; height: 100%; background: var(--background); overflow: hidden; position: relative; }
         .chat-header { display: flex; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--glass-tint, rgba(255,255,255,0.9)); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); flex-shrink: 0; gap: 8px; overflow: hidden; }
-        .chat-back-btn { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); border: 1px solid var(--border); color: var(--foreground); cursor: pointer; flex-shrink: 0; transition: opacity 0.15s; }
+        /* shared back-button look (same on every screen) */
+        .chat-back-btn { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .chat-back-btn:hover { opacity: 0.75; }
         .header-left { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
         .header-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: top center; border: 2px solid var(--border); background: var(--accent); }

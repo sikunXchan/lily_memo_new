@@ -325,12 +325,8 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
           flex-shrink: 0;
         }
-        .mt-back {
-          width: 34px; height: 34px; border-radius: 50%;
-          border: 1px solid #ffe0e8; background: rgba(255,255,255,.8);
-          display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: #ff8da1; flex-shrink: 0;
-        }
+        /* shared back-button look (same on every screen) */
+        .mt-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .mt-title {
           font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 800;
           background: linear-gradient(120deg, #ff8da1, #93c5fd);

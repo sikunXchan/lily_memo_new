@@ -603,12 +603,8 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           align-items: center;
           gap: 10px;
         }
-        .settings-home-btn {
-          width: 38px; height: 38px; flex-shrink: 0;
-          display: grid; place-items: center; padding: 0;
-          border-radius: 12px; border: 1px solid var(--border);
-          background: var(--accent); color: var(--foreground); cursor: pointer;
-        }
+        /* shared back-button look (same on every screen) */
+        .settings-home-btn { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .settings-header h2 {
           margin: 0;
           font-size: 1.25rem;

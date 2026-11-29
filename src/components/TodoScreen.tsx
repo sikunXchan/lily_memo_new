@@ -383,12 +383,8 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
           flex-shrink: 0;
         }
-        .td-back {
-          width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
-          border: 1px solid var(--border); background: var(--accent);
-          display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--foreground);
-        }
+        /* shared back-button look (same on every screen) */
+        .td-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .td-back:active { opacity: .55; }
         .td-header-mid { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
         .td-title {
