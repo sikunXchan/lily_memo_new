@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Sidebar from '@/components/Sidebar';
 import { initLiveSync, stopLiveSync } from '@/lib/liveSync';
 import { initNoteShare, joinShare, parseShareInput } from '@/lib/noteShare';
+import { initAppUpdate } from '@/lib/appUpdate';
 import { translate } from '@/lib/i18n';
 import { applyAppLang } from '@/lib/appLang';
 
@@ -90,6 +91,8 @@ export default function Home() {
     // Shared notes (lib/noteShare.ts): keep shared memos in step with the
     // people they're shared with, and open ?share=<id> links.
     initNoteShare();
+    // An installed app left open across a deploy reloads itself (lib/appUpdate.ts).
+    initAppUpdate();
     const sharedId = parseShareInput(window.location.search);
     if (sharedId) {
       const url = new URL(window.location.href);
