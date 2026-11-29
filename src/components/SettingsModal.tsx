@@ -1,6 +1,6 @@
 'use client';
 
-import { Download, Upload, Type, Sparkles, Wifi, User, Home, Gauge, Lock, Shirt, Dices } from 'lucide-react';
+import { Download, Upload, Type, Sparkles, Wifi, User, Home, Gauge, Lock, Shirt, Dices, ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import { buildBackupJson, restoreBackupFromJson, buildSyncJson, restoreSyncFromJson } from '@/lib/backup';
 import { useTheme } from './ThemeContext';
@@ -25,6 +25,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
   const t = useT();
   const [isPersisted, setIsPersisted] = useState(false);
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [showSkins, setShowSkins] = useState(false);
   const [planLabel, setPlanLabel] = useState('');
   const [planRemaining, setPlanRemaining] = useState(0);
   const [planDaily, setPlanDaily] = useState(0);
@@ -246,14 +247,193 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
     <>
     <div className="settings-view">
       <header className="settings-header">
-        <h2>{t('設定')}</h2>
-        <button className="settings-home-btn" onClick={onClose} title={t('ホームに戻る')}>
-          <Home size={16} />
-          <span>{t('ホーム')}</span>
+        <button className="settings-home-btn" onClick={onClose} aria-label={t('ホームに戻る')} title={t('ホームに戻る')}>
+          <ArrowLeft size={18} />
         </button>
+        <h2>{t('設定')}</h2>
       </header>
 
       <div className="settings-sections">
+        <div className="settings-group-label">{t('AI')}</div>
+        <section className="settings-section">
+          <div className="section-title">
+            <Sparkles size={20} />
+            <h3>{t('AIアシスタント (Lily)')}</h3>
+          </div>
+          <div className="section-content">
+            <p className="desc">{t('Gemini APIキーを設定すると、Lilyがメモの分析・図の作成・問題作りをお手伝いします。')}</p>
+            <div className="api-key-wrap">
+              <input
+                type="password"
+                className="api-key-input"
+                placeholder="AIzaSy..."
+                value={geminiKey}
+                onChange={e => setGeminiKey(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') saveGeminiKey(); }}
+                onContextMenu={e => e.preventDefault()}
+                onCopy={e => e.preventDefault()}
+              />
+              <button className={`btn-action inline ${keySaved ? 'saved' : ''}`} onClick={saveGeminiKey}>
+                {keySaved ? t('✓ 保存済み') : t('保存')}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="section-title">
+            <Gauge size={20} />
+            <h3>{t('デフォルトの応答モード')}</h3>
+          </div>
+          <div className="section-content">
+            <p className="desc">{t('チャットを開いたときのモード。軽量は速くて安い、安定は高品質。')}</p>
+            <div className="option-grid">
+              <button
+                className={`option-card ${defaultResponseMode === 'lite' ? 'selected' : ''}`}
+                onClick={() => changeDefaultResponseMode('lite')}
+              >
+                <span className="option-name">{t('軽量モード')}</span>
+                <span className="option-tag">{t('デフォルト・低コスト')}</span>
+              </button>
+              <button
+                className={`option-card ${defaultResponseMode === 'stable' ? 'selected' : ''}`}
+                onClick={() => changeDefaultResponseMode('stable')}
+              >
+                <span className="option-name">{t('安定モード')}</span>
+                <span className="option-tag">{t('高品質・旧通常モード')}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="section-title">
+            <Sparkles size={20} />
+            <h3>{t('sikun（常駐アシスタント）')}</h3>
+          </div>
+          <div className="section-content">
+            <p className="desc">
+              {t('どの画面にも sikun が出て、タップで質問、長押しでメニュー、ドラッグで移動できます。')}
+            </p>
+            <div className="toggle-row">
+              <span className="toggle-state">{sikunEnabled ? t('有効') : t('無効')}</span>
+              <button
+                className={`toggle-switch ${sikunEnabled ? 'on' : ''}`}
+                onClick={toggleSikun}
+                role="switch"
+                aria-checked={sikunEnabled}
+                aria-label="sikun"
+              >
+                <span className="toggle-knob" />
+              </button>
+            </div>
+
+            {sikunEnabled && (
+              <>
+                <p className="desc" style={{ marginTop: 20, marginBottom: 10 }}>{t('口調を選べるよ。')}</p>
+                <div className="option-grid">
+                  {[
+                    { id: 'tame', name: 'タメ口', tag: 'デフォルト' },
+                    { id: 'keigo', name: '敬語', tag: 'ていねい' },
+                    { id: 'casual', name: 'カジュアル', tag: '絵文字あり' },
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      className={`option-card ${sikunTone === opt.id ? 'selected' : ''}`}
+                      onClick={() => changeTone(opt.id)}
+                    >
+                      <span className="option-name">{t(opt.name)}</span>
+                      <span className="option-tag">{t(opt.tag)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        <div className="settings-group-label">{t('同期とデータ')}</div>
+        <section className="settings-section">
+          <div className="section-title">
+            <Wifi size={20} />
+            <h3>{t('自動同期')}</h3>
+          </div>
+          <div className="section-content">
+            <p className="desc">
+              {t('同じ共有キーを入れた端末どうしで、メモ・学習記録・プランが自動で同期されます。')}
+            </p>
+            <div className="toggle-row" style={{ marginBottom: 16 }}>
+              <span className="toggle-state">{liveEnabled ? t('同期中') : t('停止中')}</span>
+              <button
+                className={`toggle-switch ${liveEnabled ? 'on' : ''}`}
+                onClick={toggleLiveSync}
+                role="switch"
+                aria-checked={liveEnabled}
+                aria-label={t('自動同期')}
+              >
+                <span className="toggle-knob" />
+              </button>
+              {liveEnabled && liveKey.trim() && (
+                <span className="live-badge">● LIVE</span>
+              )}
+            </div>
+            <div className="api-key-wrap">
+              <input
+                type="text"
+                className="api-key-input"
+                placeholder={t('共有キー（例: mystudy2024）')}
+                value={liveKey}
+                onChange={e => setLiveKey(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') saveLiveSync(); }}
+              />
+              <button className={`btn-action inline ${liveSaved ? 'saved' : ''}`} onClick={saveLiveSync}>
+                {liveSaved ? t('✓ 保存済み') : t('保存')}
+              </button>
+            </div>
+            <p className="desc" style={{ marginBottom: 0 }}>
+              {t('両方の端末で同じキーを入力して保存してください。英数字なら何でもOK。')}
+            </p>
+          </div>
+        </section>
+
+        <section className="settings-section">
+          <div className="section-title">
+            <Download size={20} />
+            <h3>{t('バックアップと復元')}</h3>
+          </div>
+          <div className="section-content">
+            <div className="status-badge">
+              <div className={`dot ${isPersisted ? 'persisted' : ''}`} />
+              <span>{t('ストレージ永続化:')} {isPersisted ? t('有効（安全）') : t('標準')}</span>
+            </div>
+            <p className="desc">{t('手元にローカルコピーを残したい時にどうぞ。別の端末でもこのファイルを取り込めば同じ内容を見られます。')}</p>
+            <div className="action-group">
+              <button className="btn-action" onClick={downloadBackup}>
+                <Download size={18} />
+                {t('バックアップをダウンロード')}
+              </button>
+              <label className="btn-action outline">
+                <Upload size={18} />
+                {t('復元ファイルをアップロード')}
+                <input type="file" hidden onChange={uploadBackup} accept=".json,application/json" />
+              </label>
+            </div>
+          </div>
+        </section>
+        <section className="settings-section">
+          <div className="section-title">
+            <Sparkles size={20} />
+            <h3>{t('プラン・ポイント')}</h3>
+          </div>
+          <div className="section-content">
+            <p className="desc">{t('現在のプラン：')}<strong>{planLabel}</strong>　{t('残り：')}<strong>{formatTokens(planRemaining)} / {formatTokens(planDaily)} トークン</strong></p>
+            <button className="btn-action" onClick={() => setShowPlanModal(true)}>
+              {t('プランを変更・確認')}
+            </button>
+          </div>
+        </section>
+
+        <div className="settings-group-label">{t('あなた')}</div>
         <section className="settings-section">
           <div className="section-title">
             <User size={20} />
@@ -271,35 +451,14 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                 onChange={e => setUserNameState(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') saveUserName(); }}
               />
-            </div>
-            <button className={`btn-action ${nameSaved ? 'saved' : ''}`} onClick={saveUserName}>
-              {nameSaved ? t('✓ 保存しました') : t('保存する')}
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title">
-            <Home size={20} />
-            <h3>{t('ホーム画面')}</h3>
-          </div>
-          <div className="section-content">
-            <p className="desc">{t('ホーム画面の下に表示される、写真が流れるアニメーションを非表示にできます。')}</p>
-            <div className="toggle-row">
-              <span className="toggle-state">{hideHomeAlbum ? t('非表示') : t('表示')}</span>
-              <button
-                className={`toggle-switch ${hideHomeAlbum ? 'on' : ''}`}
-                onClick={toggleHideHomeAlbum}
-                role="switch"
-                aria-checked={hideHomeAlbum}
-                aria-label={t('ホーム画面の画像アニメーション')}
-              >
-                <span className="toggle-knob" />
+              <button className={`btn-action inline ${nameSaved ? 'saved' : ''}`} onClick={saveUserName}>
+                {nameSaved ? t('✓ 保存済み') : t('保存')}
               </button>
             </div>
           </div>
         </section>
 
+        <div className="settings-group-label">{t('見た目')}</div>
         <section className="settings-section">
           <div className="section-title">
             <Shirt size={20} />
@@ -307,7 +466,11 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           </div>
           <div className="section-content">
             <p className="desc">{t('チャットや各画面のLilyの見た目を着せ替えられます。🔒 は毎日のガチャで手に入るよ。')}</p>
-            <div className="skin-grid">
+            <button className="skin-toggle" onClick={() => setShowSkins(v => !v)} aria-expanded={showSkins}>
+              <span>{t('いまのスキン')}: <strong>{charSkinId ? t(CHARACTER_SKINS_BY_RARITY.find(k => k.id === charSkinId)?.name ?? '') : t('デフォルト')}</strong></span>
+              <span className="skin-toggle-act">{showSkins ? t('閉じる') : t('変更する')}{showSkins ? <ChevronUp size={15} /> : <ChevronDown size={15} />}</span>
+            </button>
+            {showSkins && <div className="skin-grid">
               <button
                 className={`skin-card charskin-card ${charSkinId === '' ? 'selected' : ''}`}
                 onClick={() => setCharSkinId('')}
@@ -341,7 +504,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
                   </button>
                 );
               })}
-            </div>
+            </div>}
 
             <div className="gacha-panel">
               <div className="gacha-info">
@@ -403,187 +566,31 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
 
         <section className="settings-section">
           <div className="section-title">
-            <Gauge size={20} />
-            <h3>{t('デフォルトの応答モード')}</h3>
+            <Home size={20} />
+            <h3>{t('ホーム画面')}</h3>
           </div>
           <div className="section-content">
-            <p className="desc">{t('チャットを開いたときの初期モードを選べます。軽量モードは速くて消費ポイントも少ない代わりに回答の品質が下がります。安定モードは以前までの通常モードと同じ品質です。')}</p>
-            <div className="option-grid">
-              <button
-                className={`option-card ${defaultResponseMode === 'lite' ? 'selected' : ''}`}
-                onClick={() => changeDefaultResponseMode('lite')}
-              >
-                <span className="option-name">{t('🪶 軽量モード')}</span>
-                <span className="option-tag">{t('デフォルト・低コスト')}</span>
-              </button>
-              <button
-                className={`option-card ${defaultResponseMode === 'stable' ? 'selected' : ''}`}
-                onClick={() => changeDefaultResponseMode('stable')}
-              >
-                <span className="option-name">{t('🌸 安定モード')}</span>
-                <span className="option-tag">{t('高品質・旧通常モード')}</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title">
-            <Sparkles size={20} />
-            <h3>{t('AIアシスタント (Lily)')}</h3>
-          </div>
-          <div className="section-content">
-            <p className="desc">{t('Gemini APIキーを設定すると、Lilyがメモの分析・図の作成・問題作りをお手伝いします。')}</p>
-            <div className="api-key-wrap">
-              <input
-                type="password"
-                className="api-key-input"
-                placeholder="AIzaSy..."
-                value={geminiKey}
-                onChange={e => setGeminiKey(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') saveGeminiKey(); }}
-                onContextMenu={e => e.preventDefault()}
-                onCopy={e => e.preventDefault()}
-              />
-            </div>
-            <button className={`btn-action ${keySaved ? 'saved' : ''}`} onClick={saveGeminiKey}>
-              {keySaved ? t('✓ 保存しました') : t('保存する')}
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title">
-            <Sparkles size={20} />
-            <h3>{t('sikun（常駐アシスタント）')}</h3>
-          </div>
-          <div className="section-content">
-            <p className="desc">
-              {t('ONにすると、どの画面でも上部にsikunのアイコンが現れて、タップで話しかけられるよ。')}<br />
-              {t('長押しでアイコンの位置を動かせる。会話パネルを開いてもメモ編集やタブ切り替えはそのままできるから、作業を止めなくていい。')}
-            </p>
+            <p className="desc">{t('ホーム画面の下に表示される、写真が流れるアニメーションを非表示にできます。')}</p>
             <div className="toggle-row">
-              <span className="toggle-state">{sikunEnabled ? t('有効') : t('無効')}</span>
+              <span className="toggle-state">{hideHomeAlbum ? t('非表示') : t('表示')}</span>
               <button
-                className={`toggle-switch ${sikunEnabled ? 'on' : ''}`}
-                onClick={toggleSikun}
+                className={`toggle-switch ${hideHomeAlbum ? 'on' : ''}`}
+                onClick={toggleHideHomeAlbum}
                 role="switch"
-                aria-checked={sikunEnabled}
-                aria-label="sikun"
+                aria-checked={hideHomeAlbum}
+                aria-label={t('ホーム画面の画像アニメーション')}
               >
                 <span className="toggle-knob" />
               </button>
             </div>
-
-            {sikunEnabled && (
-              <>
-                <p className="desc" style={{ marginTop: 20, marginBottom: 10 }}>{t('口調を選べるよ。')}</p>
-                <div className="option-grid">
-                  {[
-                    { id: 'tame', name: 'タメ口', tag: 'デフォルト' },
-                    { id: 'keigo', name: '敬語', tag: 'ていねい' },
-                    { id: 'casual', name: 'カジュアル', tag: '絵文字あり' },
-                  ].map(opt => (
-                    <button
-                      key={opt.id}
-                      className={`option-card ${sikunTone === opt.id ? 'selected' : ''}`}
-                      onClick={() => changeTone(opt.id)}
-                    >
-                      <span className="option-name">{t(opt.name)}</span>
-                      <span className="option-tag">{t(opt.tag)}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
           </div>
         </section>
 
-        <section className="settings-section">
-          <div className="section-title">
-            <Wifi size={20} />
-            <h3>{t('自動同期')}</h3>
-          </div>
-          <div className="section-content">
-            <p className="desc">
-              {t('同じ共有キーを設定した端末間で、メモ・フォルダ・勉強記録・プランとトークン残量を自動で同期します。何も操作しなくても、変更から約30秒以内にもう一方の端末に反映されます。')}
-            </p>
-            <div className="toggle-row" style={{ marginBottom: 16 }}>
-              <span className="toggle-state">{liveEnabled ? t('同期中') : t('停止中')}</span>
-              <button
-                className={`toggle-switch ${liveEnabled ? 'on' : ''}`}
-                onClick={toggleLiveSync}
-                role="switch"
-                aria-checked={liveEnabled}
-                aria-label={t('自動同期')}
-              >
-                <span className="toggle-knob" />
-              </button>
-              {liveEnabled && liveKey.trim() && (
-                <span className="live-badge">● LIVE</span>
-              )}
-            </div>
-            <div className="api-key-wrap">
-              <input
-                type="text"
-                className="api-key-input"
-                placeholder={t('共有キー（例: mystudy2024）')}
-                value={liveKey}
-                onChange={e => setLiveKey(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') saveLiveSync(); }}
-              />
-            </div>
-            <p className="desc" style={{ marginBottom: 12, marginTop: -8 }}>
-              {t('両方の端末で同じキーを入力して保存してください。英数字なら何でもOK。')}
-            </p>
-            <button className={`btn-action ${liveSaved ? 'saved' : ''}`} onClick={saveLiveSync}>
-              {liveSaved ? t('✓ 保存しました') : t('保存する')}
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title">
-            <Sparkles size={20} />
-            <h3>{t('プラン・ポイント')}</h3>
-          </div>
-          <div className="section-content">
-            <p className="desc">{t('現在のプラン：')}<strong>{planLabel}</strong>　{t('残り：')}<strong>{formatTokens(planRemaining)} / {formatTokens(planDaily)} トークン</strong></p>
-            <button className="btn-action" onClick={() => setShowPlanModal(true)}>
-              {t('プランを変更・確認')}
-            </button>
-          </div>
-        </section>
-
-        <section className="settings-section">
-          <div className="section-title">
-            <Download size={20} />
-            <h3>{t('バックアップと復元')}</h3>
-          </div>
-          <div className="section-content">
-            <div className="status-badge">
-              <div className={`dot ${isPersisted ? 'persisted' : ''}`} />
-              <span>{t('ストレージ永続化:')} {isPersisted ? t('有効（安全）') : t('標準')}</span>
-            </div>
-            <p className="desc">{t('手元にローカルコピーを残したい時にどうぞ。別の端末でもこのファイルを取り込めば同じ内容を見られます。')}</p>
-            <div className="action-group">
-              <button className="btn-action" onClick={downloadBackup}>
-                <Download size={18} />
-                {t('バックアップをダウンロード')}
-              </button>
-              <label className="btn-action outline">
-                <Upload size={18} />
-                {t('復元ファイルをアップロード')}
-                <input type="file" hidden onChange={uploadBackup} accept=".json,application/json" />
-              </label>
-            </div>
-          </div>
-        </section>
       </div>
 
       <style jsx>{`
         .settings-view {
-          padding: 32px;
+          padding: 16px 16px calc(40px + env(safe-area-inset-bottom));
           flex: 1;
           min-height: 0;
           overflow-y: auto;
@@ -591,53 +598,67 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
         }
         .settings-header {
           max-width: 600px;
-          margin: 0 auto 40px;
+          margin: 0 auto 8px;
           display: flex;
           align-items: center;
-          justify-content: space-between;
+          gap: 10px;
         }
         .settings-home-btn {
-          display: flex; align-items: center; gap: 6px;
-          padding: 8px 14px; border-radius: 20px;
-          border: 1.5px solid var(--border);
-          background: var(--accent); color: var(--foreground);
-          font-size: 0.85rem; font-weight: 700; cursor: pointer;
-          transition: background 0.15s;
-          flex-shrink: 0;
+          width: 38px; height: 38px; flex-shrink: 0;
+          display: grid; place-items: center; padding: 0;
+          border-radius: 12px; border: 1px solid var(--border);
+          background: var(--accent); color: var(--foreground); cursor: pointer;
         }
-        .settings-home-btn:hover { background: var(--border); }
         .settings-header h2 {
-          font-size: 1.8rem;
-          color: var(--primary);
+          margin: 0;
+          font-size: 1.25rem;
+          font-weight: 800;
+          color: var(--foreground);
         }
         .settings-sections {
           max-width: 600px;
           margin: 0 auto;
           display: flex;
           flex-direction: column;
-          gap: 40px;
+          gap: 10px;
+        }
+        .settings-group-label {
+          margin: 18px 4px 0;
+          font-size: 0.74rem;
+          font-weight: 800;
+          letter-spacing: 0.04em;
+          color: var(--fg-muted);
         }
         .settings-section {
-          background: var(--accent);
+          background: color-mix(in srgb, var(--accent) 45%, var(--background));
           border: 1px solid var(--border);
-          padding: 24px;
-          border-radius: 16px;
+          padding: 16px;
+          border-radius: 14px;
         }
         .section-title {
           display: flex;
           align-items: center;
-          gap: 12px;
+          gap: 10px;
           color: var(--primary);
-          margin-bottom: 20px;
+          margin-bottom: 10px;
         }
         .section-title h3 {
           margin: 0;
-          font-size: 1.1rem;
+          font-size: 0.98rem;
+          color: var(--foreground);
         }
+        .skin-toggle {
+          width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+          min-height: 44px; padding: 0 12px; margin-bottom: 10px;
+          border: 1px solid var(--border); border-radius: 12px;
+          background: var(--background); color: var(--foreground);
+          font: inherit; font-size: 0.86rem; cursor: pointer;
+        }
+        .skin-toggle-act { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; flex-shrink: 0; }
         .option-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-          gap: 10px;
+          grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+          gap: 8px;
         }
         .option-card {
           display: flex;
@@ -701,7 +722,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
         .skin-season { font-size: 0.6rem; font-weight: 800; color: #d97706; background: color-mix(in srgb, #f59e0b 20%, transparent); border-radius: 999px; padding: 1px 6px; align-self: center; }
         .gacha-panel { margin-top: 14px; padding: 12px 14px; border: 1.5px dashed var(--border); border-radius: 12px; background: var(--surface, var(--background)); display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
         .gacha-info { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; color: var(--fg-muted, #888); }
-        .gacha-btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border: none; border-radius: 999px; background: linear-gradient(120deg, #e254c2, #7c5cf0, #2fb4e8); background-size: 200% 200%; color: #fff; font-family: inherit; font-size: 0.88rem; font-weight: 800; cursor: pointer; box-shadow: 0 3px 10px rgba(124,92,240,0.35); transition: transform 0.12s, opacity 0.15s; animation: gacha-btn-shine 3.5s linear infinite; }
+        .gacha-btn { display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px; border: none; border-radius: 999px; background: var(--primary); color: var(--primary-foreground, #fff); font-family: inherit; font-size: 0.88rem; font-weight: 800; cursor: pointer; transition: transform 0.12s, opacity 0.15s; }
         .gacha-btn:hover:not(:disabled) { transform: translateY(-1px); }
         .gacha-btn:disabled { cursor: default; opacity: 0.55; animation: none; box-shadow: none; }
         .gacha-btn :global(.spin) { animation: gacha-spin 0.5s linear infinite; }
@@ -731,7 +752,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           box-shadow: 0 1px 4px rgba(0,0,0,0.3);
         }
         .font-preview {
-          font-size: 1.5rem;
+          font-size: 1.15rem;
           font-weight: 700;
           color: var(--foreground);
           margin-bottom: 2px;
@@ -767,9 +788,9 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           box-shadow: 0 0 8px rgba(34, 134, 58, 0.4);
         }
         .desc {
-          font-size: 0.85rem;
+          font-size: 0.8rem;
           color: var(--fg-muted);
-          margin-bottom: 20px;
+          margin: 0 0 12px;
           line-height: 1.6;
         }
         .action-group {
@@ -804,8 +825,9 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
           display: flex;
           align-items: center;
           gap: 8px;
-          margin-bottom: 12px;
+          margin-bottom: 8px;
         }
+        .btn-action.inline { flex-shrink: 0; padding: 10px 16px; white-space: nowrap; }
         .api-key-input {
           flex: 1;
           background: var(--accent);
