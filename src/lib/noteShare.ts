@@ -48,6 +48,13 @@ export function parseShareInput(input: string): string | null {
   return m ? m[1] : null;
 }
 
+/** A failed push, with the server's HTTP status and reason (for the share sheet). */
+export class ShareError extends Error {
+  constructor(public status: number, public detail: string) {
+    super(`share push failed: ${status} ${detail}`);
+  }
+}
+
 // ── network ──
 async function pushNote(n: Note): Promise<void> {
   if (!n.shareId || n.deletedAt || n.type === 'handwriting') return;
@@ -56,7 +63,10 @@ async function pushNote(n: Note): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: n.shareId, note: { title: n.title, content: n.content, updatedAt: n.updatedAt, type: n.type ?? 'text' } }),
   });
-  if (!res.ok) throw new Error(`share push failed: ${res.status}`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: string; detail?: string };
+    throw new ShareError(res.status, body.detail || body.error || '');
+  }
   const out = await res.json() as { ts?: number; upToDate?: boolean };
   if (out.upToDate && typeof out.ts === 'number') saveTs(n.shareId, out.ts);
   else void poll(); // the server holds something newer (the other person edited)
@@ -161,10 +171,14 @@ export async function startSharing(noteId: number): Promise<string> {
   const n = await db.notes.get(noteId);
   if (!n) throw new Error('note not found');
   const shareId = n.shareId || newShareId();
-  // updatedAt moves so the share id also reaches this user's other devices.
-  await db.notes.update(noteId, { shareId, updatedAt: Date.now() });
-  const fresh = await db.notes.get(noteId);
-  if (fresh) await pushNote(fresh);
+  // Upload first: the memo is only marked as shared once the server has it
+  // (a failed upload used to leave a link that led nowhere).
+  await pushNote({ ...n, shareId });
+  if (n.shareId !== shareId) {
+    // updatedAt moves so the share id also reaches this user's other devices.
+    applyingRemote = true; // already uploaded — don't schedule another push
+    try { await db.notes.update(noteId, { shareId, updatedAt: Date.now() }); } finally { applyingRemote = false; }
+  }
   return shareUrl(shareId);
 }
 

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import { Copy, Check, Share2, Users, Loader2 } from 'lucide-react';
 import { useT } from '@/lib/i18n';
-import { shareUrl, startSharing, stopSharing } from '@/lib/noteShare';
+import { shareUrl, startSharing, stopSharing, ShareError } from '@/lib/noteShare';
 
 export default function ShareNoteSheet({ noteId, shareId, title, onClose }: {
   noteId: number;
@@ -29,8 +29,15 @@ export default function ShareNoteSheet({ noteId, shareId, title, onClose }: {
     setError('');
     try {
       setLink(await startSharing(noteId));
-    } catch {
-      setError(t('共有リンクを作れませんでした。通信を確認してもう一度試してね。'));
+    } catch (e) {
+      if (e instanceof ShareError) {
+        const d = e.detail.toLowerCase();
+        if (e.status === 413) setError(t('このメモは大きすぎて共有できません（画像が多いメモなど）。'));
+        else if (/limit|quota|exceed|max/.test(d)) setError(t('共有に使うサーバーの利用上限に達しています。しばらくしてから試してね。'));
+        else setError(`${t('共有リンクを作れませんでした。')}（${e.status}${e.detail ? ` ${e.detail}` : ''}）`);
+      } else {
+        setError(t('共有リンクを作れませんでした。通信を確認してもう一度試してね。'));
+      }
     } finally {
       setBusy(false);
     }
