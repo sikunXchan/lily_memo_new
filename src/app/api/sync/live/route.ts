@@ -2,7 +2,7 @@ import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { mergeSnapshots, snapshotsEqual, type SyncSnapshot } from '@/lib/syncMerge';
-import { packForStore, unpackFromStore } from '@/lib/syncStore';
+import { packForStore, unpackFromStore, redisConfig } from '@/lib/syncStore';
 
 let _redis: Redis | null = null;
 function getRedis(): Redis {
@@ -15,8 +15,7 @@ function getRedis(): Redis {
     // plans; the default auto-pipeline mode batches commands via EVAL internally,
     // which triggers NOPERM errors even when the token itself is read/write.
     _redis = new Redis({
-      url: (process.env.UPSTASH_REDIS_REST_URL ?? '').trim(),
-      token: (process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
+      ...redisConfig(),
       enableAutoPipelining: false,
     });
   }

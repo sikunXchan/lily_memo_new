@@ -38,3 +38,15 @@ export function unpackFromStore<T>(raw: unknown): T | null {
   if (json == null) return null;
   try { return JSON.parse(json) as T; } catch { return null; }
 }
+
+/**
+ * Upstash の接続先。Vercel の Storage から繋いだ DB（KV_REST_API_*）を優先し、
+ * 無ければ手で入れた UPSTASH_REDIS_REST_* を使う。値の前後の空白・改行は落とす
+ * （ダッシュボードに貼ったときの改行で URL が無効になり、同期が全部止まったことがある）。
+ */
+export function redisConfig(): { url: string; token: string } {
+  const e = process.env;
+  const url = (e.KV_REST_API_URL || e.UPSTASH_REDIS_REST_URL || '').trim();
+  const token = (e.KV_REST_API_TOKEN || e.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  return { url, token };
+}

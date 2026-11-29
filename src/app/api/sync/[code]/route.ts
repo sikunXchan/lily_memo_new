@@ -1,7 +1,7 @@
 import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { packForStore, unpackJsonFromStore } from '@/lib/syncStore';
+import { packForStore, unpackJsonFromStore, redisConfig } from '@/lib/syncStore';
 
 let _redis: Redis | null = null;
 function getRedis(): Redis {
@@ -9,8 +9,7 @@ function getRedis(): Redis {
     // trim() guards against a trailing newline/whitespace pasted into the env
     // var, which makes Redis.fromEnv() reject the URL and break sync entirely.
     _redis = new Redis({
-      url: (process.env.UPSTASH_REDIS_REST_URL ?? '').trim(),
-      token: (process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
+      ...redisConfig(),
       enableAutoPipelining: false,
     });
   }
