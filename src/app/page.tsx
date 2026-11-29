@@ -7,6 +7,7 @@ import { initLiveSync, stopLiveSync } from '@/lib/liveSync';
 import { initNoteShare, joinShare, parseShareInput } from '@/lib/noteShare';
 import { initAppUpdate } from '@/lib/appUpdate';
 import { initDbHealth } from '@/lib/dbHealth';
+import ConfirmHost from '@/components/ConfirmHost';
 import { translate } from '@/lib/i18n';
 import { applyAppLang } from '@/lib/appLang';
 
@@ -278,8 +279,9 @@ export default function Home() {
         <TrophyRoom onClose={() => setShowTrophy(false)} />
       )}
 
-      {/* メモ削除の「元に戻す」 */}
+      {/* メモ削除の「元に戻す」と確認ダイアログ */}
       <UndoToast />
+      <ConfirmHost />
 
       {sikunEnabled && !showFocusMode && (
         <InstanceSikun
