@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import { initLiveSync, stopLiveSync } from '@/lib/liveSync';
 import { initNoteShare, joinShare, parseShareInput } from '@/lib/noteShare';
 import { initAppUpdate } from '@/lib/appUpdate';
+import { initDbHealth } from '@/lib/dbHealth';
 import { translate } from '@/lib/i18n';
 import { applyAppLang } from '@/lib/appLang';
 
@@ -93,6 +94,8 @@ export default function Home() {
     initNoteShare();
     // An installed app left open across a deploy reloads itself (lib/appUpdate.ts).
     initAppUpdate();
+    // iPhone のアプリで IndexedDB の接続が切れたら開き直す（lib/dbHealth.ts）
+    initDbHealth();
     const sharedId = parseShareInput(window.location.search);
     if (sharedId) {
       const url = new URL(window.location.href);

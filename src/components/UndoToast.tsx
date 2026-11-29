@@ -3,7 +3,7 @@
 // メモを消した直後に画面下に出す「削除しました ／ 元に戻す」（lib/noteDelete.ts）。
 
 import { useEffect, useRef, useState } from 'react';
-import { NOTE_DELETED_EVENT, restoreNote, type NoteDeletedDetail } from '@/lib/noteDelete';
+import { NOTE_DELETED_EVENT, NOTE_DELETE_FAILED_EVENT, restoreNote, type NoteDeletedDetail, type NoteDeleteFailedDetail } from '@/lib/noteDelete';
 import { useT } from '@/lib/i18n';
 
 const SHOW_MS = 6000;
@@ -11,36 +11,52 @@ const SHOW_MS = 6000;
 export default function UndoToast() {
   const t = useT();
   const [item, setItem] = useState<NoteDeletedDetail | null>(null);
+  const [failed, setFailed] = useState<NoteDeleteFailedDetail | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const onDeleted = (e: Event) => {
       const d = (e as CustomEvent<NoteDeletedDetail>).detail;
+      setFailed(null);
       setItem(d);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setItem(null), SHOW_MS);
     };
+    const onFailed = (e: Event) => {
+      setItem(null);
+      setFailed((e as CustomEvent<NoteDeleteFailedDetail>).detail);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setFailed(null), SHOW_MS * 2);
+    };
     window.addEventListener(NOTE_DELETED_EVENT, onDeleted);
+    window.addEventListener(NOTE_DELETE_FAILED_EVENT, onFailed);
     return () => {
       window.removeEventListener(NOTE_DELETED_EVENT, onDeleted);
+      window.removeEventListener(NOTE_DELETE_FAILED_EVENT, onFailed);
       if (timer.current) clearTimeout(timer.current);
     };
   }, []);
 
-  if (!item) return null;
+  if (!item && !failed) return null;
   return (
     <div className="undo-toast" role="status">
+      {failed ? (
+        <span className="undo-toast-text undo-toast-err">
+          {t('削除できませんでした')}<small>{failed.reason}</small>
+        </span>
+      ) : item && (<>
       <span className="undo-toast-text">{t('「{title}」を削除しました', { title: item.title || t('無題のメモ') })}</span>
       <button
         className="undo-toast-btn"
         onClick={() => {
-          const id = item.id;
+          const id = item!.id;
           setItem(null);
           void restoreNote(id);
         }}
       >
         {t('元に戻す')}
       </button>
+      </>)}
       <style jsx>{`
         .undo-toast {
           position: fixed;
@@ -66,6 +82,8 @@ export default function UndoToast() {
           text-overflow: ellipsis;
           white-space: nowrap;
         }
+        .undo-toast-err { white-space: normal; display: flex; flex-direction: column; gap: 2px; padding-right: 6px; }
+        .undo-toast-err small { opacity: 0.7; font-size: 0.72rem; word-break: break-all; }
         .undo-toast-btn {
           flex-shrink: 0;
           height: 34px;
