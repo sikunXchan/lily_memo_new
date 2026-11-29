@@ -15,7 +15,8 @@ function getRedis(): Redis {
     // plans; the default auto-pipeline mode batches commands via EVAL internally,
     // which triggers NOPERM errors even when the token itself is read/write.
     _redis = new Redis({
-      ...redisConfig(),
+      url: redisConfig().url,
+      token: redisConfig().token,
       enableAutoPipelining: false,
     });
   }

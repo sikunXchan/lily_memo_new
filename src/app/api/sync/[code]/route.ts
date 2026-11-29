@@ -9,7 +9,8 @@ function getRedis(): Redis {
     // trim() guards against a trailing newline/whitespace pasted into the env
     // var, which makes Redis.fromEnv() reject the URL and break sync entirely.
     _redis = new Redis({
-      ...redisConfig(),
+      url: redisConfig().url,
+      token: redisConfig().token,
       enableAutoPipelining: false,
     });
   }
