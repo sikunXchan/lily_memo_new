@@ -1,21 +1,7 @@
-import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { packForStore, unpackJsonFromStore, redisConfig } from '@/lib/syncStore';
+import { packForStore, unpackJsonFromStore, getRedis } from '@/lib/syncStore';
 
-let _redis: Redis | null = null;
-function getRedis(): Redis {
-  if (!_redis) {
-    // trim() guards against a trailing newline/whitespace pasted into the env
-    // var, which makes Redis.fromEnv() reject the URL and break sync entirely.
-    _redis = new Redis({
-      url: redisConfig().url,
-      token: redisConfig().token,
-      enableAutoPipelining: false,
-    });
-  }
-  return _redis;
-}
 
 const TTL_S    = 5 * 60;           // 5 minutes
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -36,7 +22,7 @@ export async function POST(
   if (body.length > MAX_SIZE) return NextResponse.json({ error: 'payload too large' }, { status: 413 });
 
   // gzip-compressed in Redis to cut Upstash bandwidth (see syncStore.ts)
-  await getRedis().set(`sync:${code}`, packForStore(body), { ex: TTL_S });
+  await (await getRedis()).set(`sync:${code}`, packForStore(body), { ex: TTL_S });
   return NextResponse.json({ ok: true });
 }
 
@@ -47,7 +33,7 @@ export async function GET(
   const { code: rawCode } = await params;
   const code = sanitizeCode(rawCode);
 
-  const data = unpackJsonFromStore(await getRedis().get(`sync:${code}`));
+  const data = unpackJsonFromStore(await (await getRedis()).get(`sync:${code}`));
   if (!data) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
   return new NextResponse(data, {
@@ -60,6 +46,6 @@ export async function DELETE(
   { params }: { params: Promise<{ code: string }> }
 ) {
   const { code: rawCode } = await params;
-  await getRedis().del(`sync:${sanitizeCode(rawCode)}`);
+  await (await getRedis()).del(`sync:${sanitizeCode(rawCode)}`);
   return NextResponse.json({ ok: true });
 }
