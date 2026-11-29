@@ -116,6 +116,17 @@ export function mergeBlocks(base: JsonNode[], mine: JsonNode[], theirs: JsonNode
       if (sameKeys(cm, cb)) pushTheirs(k, ts);           // only theirs changed
       else if (sameKeys(ct, cb)) pushMine(j, ms);         // only mine changed
       else if (sameKeys(cm, ct)) pushMine(j, ms);         // both made the same change
+      else if (cb.length === cm.length && cb.length === ct.length) {
+        // Same number of blocks on all sides = edits in place (e.g. typing in
+        // a table here while the paragraph next to it was edited there). Merge
+        // block by block so neighbouring edits don't turn into a duplicate.
+        for (let x = 0; x < cb.length; x++) {
+          const b = cb[x], m = cm[x], tk = ct[x];
+          if (m === b) out.push(theirs[k + x]);
+          else if (tk === b || m === tk) { mineIndex[j + x] = out.length; out.push(mine[j + x]); }
+          else { conflicted = true; mineIndex[j + x] = out.length; out.push(mine[j + x]); out.push(theirs[k + x]); }
+        }
+      }
       else {                                              // both changed: keep both
         conflicted = true;
         pushMine(j, ms);

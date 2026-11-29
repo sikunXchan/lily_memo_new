@@ -297,23 +297,28 @@ async function mergeSnapshot(remote: LiveSnapshot) {
     // the folder's syncId — the raw number is another device's auto-id.
     for (const r of remote.notes ?? []) {
       if (!r.syncId) continue;
-      const local = await db.notes.where('syncId').equals(r.syncId).first();
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { id: _id, folderSyncId, folderId: _fid, ...rest } = r;
       const folderId = resolveFolderId(folderSyncId, r.folderId);
-      if (!local) {
-        await db.notes.add({ ...rest, folderId, syncId: r.syncId || newSyncId() });
-      } else if ((r.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
-        // Remote wins, but keep any Q&A ✓ we toggled more recently here.
-        const content = overlayQaChecks(rest.content ?? '', local.content);
-        await db.notes.update(local.id!, { ...rest, content, folderId });
-      } else {
-        // Ours wins, but take any Q&A ✓ the other device toggled more recently.
-        // updatedAt stays: the write hook still schedules a push, and the
-        // server merges the ticks the same way.
-        const content = overlayQaChecks(local.content ?? '', r.content);
-        if (content !== local.content) await db.notes.update(local.id!, { content });
-      }
+      // Read and write in one transaction: an editor save that lands between
+      // the two (the memo is open and being typed in) must not be overwritten
+      // with the version read a moment earlier.
+      await db.transaction('rw', db.notes, async () => {
+        const local = await db.notes.where('syncId').equals(r.syncId).first();
+        if (!local) {
+          await db.notes.add({ ...rest, folderId, syncId: r.syncId || newSyncId() });
+        } else if ((r.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
+          // Remote wins, but keep any Q&A ✓ we toggled more recently here.
+          const content = overlayQaChecks(rest.content ?? '', local.content);
+          await db.notes.update(local.id!, { ...rest, content, folderId });
+        } else {
+          // Ours wins, but take any Q&A ✓ the other device toggled more recently.
+          // updatedAt stays: the write hook still schedules a push, and the
+          // server merges the ticks the same way.
+          const content = overlayQaChecks(local.content ?? '', r.content);
+          if (content !== local.content) await db.notes.update(local.id!, { content });
+        }
+      });
     }
 
     // ── Study categories: per-record last-write-wins keyed by syncId.

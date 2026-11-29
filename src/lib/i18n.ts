@@ -1208,6 +1208,9 @@ const EN: Record<string, string> = {
   "共有リンクを貼り付け": "Paste a share link",
   "共有リンクの形が正しくありません。": "That doesn't look like a share link.",
   "共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。": "Couldn't find the shared memo. The link may be wrong, or the share has expired.",
+  // 表の操作（NoteEditor の書式バー）
+  "次のセル": "Next cell",
+  "この表を削除しますか？": "Delete this table?",
 };
 
 export function translate(

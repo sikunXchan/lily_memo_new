@@ -1,7 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
-import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
+import { useEditor, useEditorState, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import type { ChainedCommands } from '@tiptap/core';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -27,6 +27,7 @@ import {
   Search, ChevronUp, ChevronDown, SquareCheck, Plus, Table2,
   Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
+  ArrowRightToLine, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
@@ -275,6 +276,31 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     },
   });
 
+  // What the toolbars show (active marks, "in a table", undo availability).
+  // TipTap v3 doesn't re-render this component on every transaction, so reading
+  // editor.isActive() in render alone left the table buttons showing after the
+  // caret had left the table (and missing after it entered one).
+  const ui = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      if (!e) return null;
+      const item = e.isActive('taskItem') ? 'taskItem' : 'listItem';
+      return {
+        inTable: e.isActive('table'),
+        h2: e.isActive('heading', { level: 2 }),
+        bold: e.isActive('bold'),
+        bullet: e.isActive('bulletList'),
+        ordered: e.isActive('orderedList'),
+        task: e.isActive('taskList'),
+        listItem: item as 'taskItem' | 'listItem',
+        canLift: e.can().liftListItem(item),
+        canSink: e.can().sinkListItem(item),
+        canUndo: e.can().undo(),
+        canRedo: e.can().redo(),
+      };
+    },
+  });
+
   useEffect(() => {
     setIsMobileView(window.innerWidth <= 768);
   }, []);
@@ -364,53 +390,81 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       const dom = new window.DOMParser().parseFromString(html || '', 'text/html');
       return (PMDOMParser.fromSchema(editor.schema).parse(dom.body).toJSON().content ?? []) as JsonNode[];
     };
+    // Mid-IME (Japanese input): replacing the document now would throw away the
+    // text still being composed, so hold the update until composition ends.
+    let heldTheirs: string | null = null;
+    const onCompositionEnd = () => {
+      if (heldTheirs === null) return;
+      window.setTimeout(() => {
+        const h = heldTheirs;
+        heldTheirs = null;
+        if (h !== null) absorb(h);
+      }, 60);
+    };
     const absorb = (theirsHtml: string) => {
       const id = noteIdRef.current;
       if (!id || editor.isDestroyed || isLoadingContentRef.current) return;
       if (theirsHtml === syncedContentRef.current) return;     // our own save / nothing new
+      if (editor.view.composing) { heldTheirs = theirsHtml; return; }
       const mineHtml = editor.getHTML();
       if (theirsHtml === mineHtml) { syncedContentRef.current = theirsHtml; return; }
 
       let merged: JsonNode[];
       let mineIndex: number[];
+      const mineBlocks = (editor.getJSON().content ?? []) as JsonNode[];
+      let theirsBlocks: JsonNode[];
       try {
+        theirsBlocks = toBlocks(theirsHtml);
         ({ blocks: merged, mineIndex } = mergeBlocks(
           toBlocks(syncedContentRef.current),
-          (editor.getJSON().content ?? []) as JsonNode[],
-          toBlocks(theirsHtml),
+          mineBlocks,
+          theirsBlocks,
         ));
       } catch (e) {
         console.error('note merge failed', e);
         return;
       }
-
-      // Where the caret is: top-level block + offset inside it.
-      const hadFocus = editor.isFocused;
-      const { from } = editor.state.selection;
-      let caretBlock = -1, caretInner = 0;
-      editor.state.doc.forEach((node, offset, index) => {
-        if (caretBlock < 0 && from >= offset && from <= offset + node.nodeSize) { caretBlock = index; caretInner = from - offset; }
-      });
+      const mergedKey = JSON.stringify(merged);
+      // Same document, only written differently (another device / app version
+      // serialises HTML a little differently): adopt it as the synced body and
+      // do NOT save it back. Re-saving gave it a newer timestamp, and that copy
+      // then came back and overwrote what was typed here in the meantime.
+      if (mergedKey === JSON.stringify(theirsBlocks) && mergedKey === JSON.stringify(mineBlocks)) {
+        syncedContentRef.current = theirsHtml;
+        return;
+      }
 
       // The pending debounced save holds pre-merge text — the merged body
       // (which includes it) is saved below instead.
       if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
-      editor.chain()
-        .command(({ tr }) => { tr.setMeta('addToHistory', false); return true; })
-        .setContent({ type: 'doc', content: merged }, { emitUpdate: false })
-        .run();
-
-      if (hadFocus && caretBlock >= 0 && mineIndex[caretBlock] >= 0) {
-        let pos = -1;
+      // Only touch the editor when the merge actually changed what is on screen
+      // (leaves the caret and any in-progress typing alone otherwise).
+      if (mergedKey !== JSON.stringify(mineBlocks)) {
+        // Where the caret is: top-level block + offset inside it.
+        const hadFocus = editor.isFocused;
+        const { from } = editor.state.selection;
+        let caretBlock = -1, caretInner = 0;
         editor.state.doc.forEach((node, offset, index) => {
-          if (index === mineIndex[caretBlock]) pos = offset + Math.min(caretInner, node.nodeSize - 1);
+          if (caretBlock < 0 && from >= offset && from <= offset + node.nodeSize) { caretBlock = index; caretInner = from - offset; }
         });
-        if (pos >= 0) { try { editor.commands.setTextSelection(pos); } catch { /* keep default */ } }
+
+        editor.chain()
+          .command(({ tr }) => { tr.setMeta('addToHistory', false); return true; })
+          .setContent({ type: 'doc', content: merged }, { emitUpdate: false })
+          .run();
+
+        if (hadFocus && caretBlock >= 0 && mineIndex[caretBlock] >= 0) {
+          let pos = -1;
+          editor.state.doc.forEach((node, offset, index) => {
+            if (index === mineIndex[caretBlock]) pos = offset + Math.min(caretInner, node.nodeSize - 1);
+          });
+          if (pos >= 0) { try { editor.commands.setTextSelection(pos); } catch { /* keep default */ } }
+        }
       }
 
       syncedContentRef.current = theirsHtml;
       const mergedHtml = editor.getHTML();
-      if (mergedHtml !== theirsHtml) {
+      if (mergedKey !== JSON.stringify(theirsBlocks)) {
         // Local edits were kept on top of theirs → save the combined body.
         setIsSaving(true);
         void persistContent(id, mergedHtml).finally(() => setIsSaving(false));
@@ -419,6 +473,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       }
     };
     absorbRemoteRef.current = absorb;
+    const editorDom = editor.view.dom;
+    editorDom.addEventListener('compositionend', onCompositionEnd);
 
     const sub = liveQuery(() => db.notes.get(noteId)).subscribe(rec => {
       if (!rec || noteIdRef.current !== noteId || isLoadingContentRef.current) return;
@@ -438,7 +494,11 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       }
       absorb(rec.content || '');
     });
-    return () => { sub.unsubscribe(); absorbRemoteRef.current = () => {}; };
+    return () => {
+      sub.unsubscribe();
+      absorbRemoteRef.current = () => {};
+      editorDom.removeEventListener('compositionend', onCompositionEnd);
+    };
   }, [editor, noteId]);
 
   // 編集モード↔閲覧モード切替でエディタのeditableを制御
@@ -563,8 +623,12 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       const header = headerRef.current;
       const vv = window.visualViewport;
       const safeTop = (header ? header.getBoundingClientRect().bottom : 60) + 8;
-      // leave room for the format bar sitting on top of the keyboard
-      const safeBottom = (vv ? vv.height : window.innerHeight) - 12 - 56;
+      // leave room for the format bar sitting on top of the keyboard (it is
+      // taller while the table row is showing, so measure it)
+      const bar = document.querySelector('.format-bar');
+      const safeBottom = bar
+        ? bar.getBoundingClientRect().top - 12
+        : (vv ? vv.height : window.innerHeight) - 12 - 56;
 
       // Instant (not smooth) — smooth animations stack across keystrokes and
       // are the main source of the "jitter".
@@ -848,6 +912,12 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     });
   };
 
+  // 表で「次のセルへ」（スマホには Tab が無い）。最後のセルなら行を足して進む。
+  const nextCell = () => {
+    if (!editor) return;
+    if (!editor.chain().focus().goToNextCell().run()) editor.chain().focus().addRowAfter().goToNextCell().run();
+  };
+
   const insertTable = () => {
     if (!editor) return;
     editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
@@ -894,7 +964,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   const isHandwriting = note?.type === 'handwriting';
 
   return (
-    <div className={`editor-container${embedded ? ' embedded' : ''}`} data-edit-mode={isEditMode}>
+    <div className={`editor-container${embedded ? ' embedded' : ''}`} data-edit-mode={isEditMode} data-in-table={!!ui?.inTable}>
       <header className="editor-header" ref={headerRef}>
         <div className="header-bar">
           {/* 左固定: 戻る + 保存状態 */}
@@ -912,8 +982,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           <div className="header-main-scroll main-toolbar">
             {isEditMode && !isHandwriting && (
               <>
-                <button className="btn-tool" onClick={() => editor.chain().focus().undo().run()} disabled={!editor.can().undo()} title={t('元に戻す')}><Undo size={18} /></button>
-                <button className="btn-tool" onClick={() => editor.chain().focus().redo().run()} disabled={!editor.can().redo()} title={t('やり直す')}><Redo size={18} /></button>
+                <button className="btn-tool" onClick={() => editor.chain().focus().undo().run()} disabled={!ui?.canUndo} title={t('元に戻す')}><Undo size={18} /></button>
+                <button className="btn-tool" onClick={() => editor.chain().focus().redo().run()} disabled={!ui?.canRedo} title={t('やり直す')}><Redo size={18} /></button>
               </>
             )}
 
@@ -976,31 +1046,35 @@ const searchInputRef = useRef<HTMLInputElement>(null);
             </button>
           </div>
         )}
-        {isEditMode && editor && editor.isActive('table') && (
-          <div className="table-context-menu">
-            <button className="btn-table-ctx" onClick={() => editor.chain().focus().addColumnBefore().run()} title={t('列を左に追加')}>{t('列+左')}</button>
-            <button className="btn-table-ctx" onClick={() => editor.chain().focus().addColumnAfter().run()} title={t('列を右に追加')}>{t('列+右')}</button>
-            <button className="btn-table-ctx" onClick={() => editor.chain().focus().addRowBefore().run()} title={t('行を上に追加')}>{t('行+上')}</button>
-            <button className="btn-table-ctx" onClick={() => editor.chain().focus().addRowAfter().run()} title={t('行を下に追加')}>{t('行+下')}</button>
-            <button className="btn-table-ctx btn-table-ctx-danger" onClick={() => editor.chain().focus().deleteRow().run()} title={t('行を削除')}>{t('行削除')}</button>
-            <button className="btn-table-ctx btn-table-ctx-danger" onClick={() => editor.chain().focus().deleteColumn().run()} title={t('列を削除')}>{t('列削除')}</button>
-            <button className="btn-table-ctx btn-table-ctx-danger" onClick={() => editor.chain().focus().deleteTable().run()} title={t('表を削除')}>{t('表削除')}</button>
-          </div>
-        )}
       </header>
 
       {/* 書式バー: 編集中は画面下（スマホではキーボードのすぐ上）に固定。
           よく使う書式を1タップで押せるようにする。 */}
       {isEditMode && !isHandwriting && typeof document !== 'undefined' && createPortal(
         <div className="format-bar" style={{ bottom: keyboardInset }} role="toolbar" aria-label={t('書式')}>
+          {/* 表の中にカーソルがある間だけ、キーボードのすぐ上に表の操作を出す。
+              onMouseDown の preventDefault でエディタのフォーカス（＝キーボード）を保つ。 */}
+          {ui?.inTable && (
+            <div className="format-bar-table" role="group" aria-label={t('表')}>
+              <button className="tb-btn tb-main" onMouseDown={e => e.preventDefault()} onClick={nextCell}><ArrowRightToLine size={17} /><span>{t('次のセル')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}><BetweenHorizontalEnd size={17} /><span>{t('行を下に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}><BetweenVerticalEnd size={17} /><span>{t('列を右に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}><BetweenHorizontalStart size={17} /><span>{t('行を上に追加')}</span></button>
+              <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}><BetweenVerticalStart size={17} /><span>{t('列を左に追加')}</span></button>
+              <span className="tb-sep" aria-hidden />
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}><span>{t('行を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}><span>{t('列を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => { if (confirm(t('この表を削除しますか？'))) editor.chain().focus().deleteTable().run(); }}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
+            </div>
+          )}
           <div className="format-bar-scroll">
-            <button className={`fb-btn${editor.isActive('heading', { level: 2 }) ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title={t('見出し')} aria-label={t('見出し')}><Heading size={20} /></button>
-            <button className={`fb-btn${editor.isActive('bold') ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()} title={t('太字')} aria-label={t('太字')}><Bold size={20} /></button>
-            <button className={`fb-btn${editor.isActive('bulletList') ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleBulletList().run()} title={t('箇条書き')} aria-label={t('箇条書き')}><List size={20} /></button>
-            <button className={`fb-btn${editor.isActive('orderedList') ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleOrderedList().run()} title={t('番号付きリスト')} aria-label={t('番号付きリスト')}><ListOrdered size={20} /></button>
-            <button className={`fb-btn${editor.isActive('taskList') ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleTaskList().run()} title={t('チェックリスト')} aria-label={t('チェックリスト')}><SquareCheck size={20} /></button>
-            <button className="fb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()} disabled={!editor.can().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem')} title={t('インデントを戻す')} aria-label={t('インデントを戻す')}><IndentDecrease size={20} /></button>
-            <button className="fb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run()} disabled={!editor.can().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem')} title={t('インデント')} aria-label={t('インデント')}><IndentIncrease size={20} /></button>
+            <button className={`fb-btn${ui?.h2 ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title={t('見出し')} aria-label={t('見出し')}><Heading size={20} /></button>
+            <button className={`fb-btn${ui?.bold ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()} title={t('太字')} aria-label={t('太字')}><Bold size={20} /></button>
+            <button className={`fb-btn${ui?.bullet ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleBulletList().run()} title={t('箇条書き')} aria-label={t('箇条書き')}><List size={20} /></button>
+            <button className={`fb-btn${ui?.ordered ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleOrderedList().run()} title={t('番号付きリスト')} aria-label={t('番号付きリスト')}><ListOrdered size={20} /></button>
+            <button className={`fb-btn${ui?.task ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleTaskList().run()} title={t('チェックリスト')} aria-label={t('チェックリスト')}><SquareCheck size={20} /></button>
+            <button className="fb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().liftListItem(ui?.listItem ?? 'listItem').run()} disabled={!ui?.canLift} title={t('インデントを戻す')} aria-label={t('インデントを戻す')}><IndentDecrease size={20} /></button>
+            <button className="fb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().sinkListItem(ui?.listItem ?? 'listItem').run()} disabled={!ui?.canSink} title={t('インデント')} aria-label={t('インデント')}><IndentIncrease size={20} /></button>
             <button className={`fb-btn${showColorMenu ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => (showColorMenu ? setShowColorMenu(false) : openColorSheet())} title={t('文字色・マーカー')} aria-label={t('文字色・マーカー')}><Baseline size={20} /></button>
             <button className={`fb-btn${showInsertMenu ? ' active' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => setShowInsertMenu(p => !p)} title={t('挿入')} aria-label={t('挿入')}><Plus size={20} /></button>
           </div>
@@ -1794,6 +1868,44 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         .fb-btn:active { transform: scale(0.92); }
         .fb-btn.active { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); }
         .fb-btn:disabled { opacity: 0.3; }
+        .format-bar-table {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          padding: 4px 4px 6px;
+          margin-bottom: 2px;
+          border-bottom: 1px solid var(--border);
+        }
+        .format-bar-table::-webkit-scrollbar { display: none; }
+        .tb-btn {
+          flex: none;
+          height: 36px;
+          padding: 0 12px;
+          border-radius: 10px;
+          border: 1px solid var(--border);
+          background: var(--background);
+          color: var(--foreground);
+          font: inherit;
+          font-size: 0.8rem;
+          font-weight: 600;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          white-space: nowrap;
+          user-select: none;
+          -webkit-user-select: none;
+          -webkit-tap-highlight-color: transparent;
+        }
+        .tb-btn:active { transform: scale(0.95); }
+        .tb-main {
+          background: color-mix(in srgb, var(--primary) 14%, var(--background));
+          border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+          color: var(--primary);
+        }
+        .tb-danger { color: #e53e3e; }
+        .tb-sep { flex: none; width: 1px; height: 22px; background: var(--border); }
         @media (max-width: 768px) {
           .format-bar {
             left: 0;
@@ -1810,6 +1922,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           .fb-btn { width: 40px; }
         }
         .editor-container[data-edit-mode="true"] .editor-scroller { padding-bottom: 96px; }
+        .editor-container[data-edit-mode="true"][data-in-table="true"] .editor-scroller { padding-bottom: 150px; }
 
         /* ===== Bullet / numbered lists =====
            globals.css zeroes padding on *, which pushed the markers off the
