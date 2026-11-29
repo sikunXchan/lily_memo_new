@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Book, FileText, Sparkles, GraduationCap, Settings,
-  ListTodo, Camera, X, PencilLine,
+  ListTodo, Camera, X,
 } from 'lucide-react';
 import { db } from '@/lib/db';
 import type { Todo, AlbumPhoto } from '@/lib/db';
@@ -52,10 +52,9 @@ const BUBBLES: BubbleItem[] = [
   { key: 'memos',    label: 'メモ',      tint: '#ffb6c1', size: 124, pos: { left: '4%',   top: 0   }, floatDelay: 0,   windAnim: 0, windDur: 6.2 },
   { key: 'ai',       label: 'AI',        tint: '#c7d2fe', size: 102, pos: { right: '2%',  top: 14  }, floatDelay: 1.1, windAnim: 1, windDur: 5.8 },
   { key: 'study',    label: '学習',      tint: '#86efac', size: 94,  pos: { left: '24%',  top: 112 }, floatDelay: 0.6, windAnim: 0, windDur: 6.5 },
-  { key: 'practice', label: '演習',      tint: '#e9d5ff', size: 98,  pos: { right: '5%',  top: 150 }, floatDelay: 1.5, windAnim: 2, windDur: 6.3, isNew: true },
-  { key: 'pdf',      label: 'PDF',       tint: '#c4b5fd', size: 80,  pos: { left: '4%',   top: 236 }, floatDelay: 1.6, windAnim: 1, windDur: 5.5 },
-  { key: 'todo',     label: 'ToDo',      tint: '#bbf7d0', size: 72,  pos: { left: '38%',  top: 288 }, floatDelay: 0.9, windAnim: 2, windDur: 6.4 },
-  { key: 'settings', label: '設定',      tint: '#e2e8f0', size: 66,  pos: { right: '8%',  top: 330 }, floatDelay: 0.3, windAnim: 0, windDur: 7.2 },
+  { key: 'pdf',      label: 'PDF',       tint: '#c4b5fd', size: 84,  pos: { right: '8%',  top: 172 }, floatDelay: 1.6, windAnim: 1, windDur: 5.5 },
+  { key: 'todo',     label: 'ToDo',      tint: '#bbf7d0', size: 76,  pos: { left: '6%',   top: 262 }, floatDelay: 0.9, windAnim: 2, windDur: 6.4 },
+  { key: 'settings', label: '設定',      tint: '#e2e8f0', size: 66,  pos: { right: '16%', top: 318 }, floatDelay: 0.3, windAnim: 0, windDur: 7.2 },
 ];
 
 function BubbleIcon({ navKey, size }: { navKey: string; size: number }) {
@@ -65,7 +64,6 @@ function BubbleIcon({ navKey, size }: { navKey: string; size: number }) {
     case 'memos':    return <Book {...p} />;
     case 'ai':       return <Sparkles {...p} />;
     case 'study':    return <GraduationCap {...p} />;
-    case 'practice': return <PencilLine {...p} />;
     case 'pdf':      return <FileText {...p} />;
     case 'todo':     return <ListTodo {...p} />;
     case 'settings': return <Settings {...p} />;

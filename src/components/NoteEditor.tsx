@@ -25,13 +25,14 @@ import {
   GitBranch, X, Pencil, FolderInput, Check,
   Undo, Redo, Image as ImageIcon, Loader2, BookOpen, Compass,
   Search, ChevronUp, ChevronDown, SquareCheck, Plus, Table2,
-  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease,
+  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
+import IllustInsertSheet from './IllustInsertSheet';
 
-import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
+import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, IllustExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -153,6 +154,7 @@ export default function NoteEditor({ noteId, onClose, onSelectNote, embedded = f
   const [showInsertMenu, setShowInsertMenu] = useState(false);
   const [showColorMenu, setShowColorMenu] = useState(false);
   const [showMdHelp, setShowMdHelp] = useState(false);
+  const [showIllustSheet, setShowIllustSheet] = useState(false);
   // The selection at the moment the color sheet opens. Opening the sheet
   // moves DOM focus to a toolbar button outside the editor, and by the time
   // a swatch is tapped, ProseMirror's selection has been observed to drift
@@ -226,6 +228,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       ChartExtension,
       QAExtension,
       GeometryExtension,
+      IllustExtension,
       HandwritingExtension,
       MathInlineExtension,
       MathBlockExtension,
@@ -1064,6 +1067,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                         <button className="insert-sheet-item" onClick={() => { insertChart(); setShowInsertMenu(false); }}><BarChart3 size={22} /><span>{t('グラフ')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertQA(); setShowInsertMenu(false); }}><BookOpen size={22} /><span>Q&A</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertGeometry(); setShowInsertMenu(false); }}><Compass size={22} /><span>{t('幾何')}</span></button>
+                        <button className="insert-sheet-item" onClick={() => { setShowInsertMenu(false); setShowIllustSheet(true); }}><Network size={22} /><span>{t('イラスト図解')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertTable(); setShowInsertMenu(false); }}><Table2 size={22} /><span>{t('表')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertMath(); setShowInsertMenu(false); }}><span className="insert-math-glyph" aria-hidden>√x</span><span>{t('数式')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertHandwriting(); setShowInsertMenu(false); }}><Pencil size={22} /><span>{t('手書き')}</span></button>
@@ -1072,6 +1076,13 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                       </div>
                     </div>
                   </div>,
+                  document.body
+                )}
+                {showIllustSheet && typeof document !== 'undefined' && createPortal(
+                  <IllustInsertSheet
+                    onClose={() => setShowIllustSheet(false)}
+                    onInsert={(code) => { insertWithoutFocus({ type: 'illust', attrs: { code } }); setShowIllustSheet(false); }}
+                  />,
                   document.body
                 )}
                 {showMdHelp && typeof document !== 'undefined' && createPortal(

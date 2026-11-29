@@ -1,3 +1,5 @@
+import { ILLUST_ADDON_DETAIL } from './illustPrompt';
+
 export interface ChatAttachment {
   mimeType: string;
   data: string; // base64 without the data: prefix; empty string when fileUri or extractedText is set
@@ -405,6 +407,7 @@ export const DIAGRAM_MENU: AddonMenuItem[] = [
   { key: 'journey', label: '複数ステップの体験と満足度の推移' },
   { key: 'geometry', label: '座標平面の図形・ベクトル・関数グラフ' },
   { key: 'chart', label: '数値データの推移・比較（棒/折れ線/円/散布図）' },
+  { key: 'illust', label: '仕組み・構成を、人/PC/サーバー/DBなどの素材アイコンと矢印で描くイラスト図解（例: CSRFの仕組み、ネットワーク構成）' },
 ];
 
 // Diagram types rendered by the Mermaid engine. Exported so surfaces that can
@@ -647,7 +650,7 @@ export const MEMO_EDIT_DETAIL = `【メモの作成・編集 — あなたはユ
 - 数式: $…$ / $$…$$ の LaTeX（√ や x^2 のような生テキストにしない）
 - 文字色: {red:このように書く}。使える色キー: red / orange / green / blue / purple
 - マーカー（蛍光ペン）: ==大事な文== で黄色マーカー。色を変える時は =={green}この形==。使える色キー: yellow / green / blue / pink / purple
-- 図の埋め込み: メモ本文の中に図を入れる時は \`\`\` ではなく ~~~ フェンスを使う（\`\`\` はメモブロック自体の区切りと衝突して壊れるため厳禁）。~~~mermaid / ~~~chart / ~~~geometry が使える。構文はチャットで使う mermaid / chart / geometry と同じ（構文ルールが渡されている種類だけ使う）
+- 図の埋め込み: メモ本文の中に図を入れる時は \`\`\` ではなく ~~~ フェンスを使う（\`\`\` はメモブロック自体の区切りと衝突して壊れるため厳禁）。~~~mermaid / ~~~chart / ~~~geometry / ~~~illust が使える。構文はチャットで使う mermaid / chart / geometry / illust と同じ（構文ルールが渡されている種類だけ使う）
 - 色・マーカーは「本当に強調すべき所」だけに絞る（定義・公式・注意点など）。塗りすぎると逆に読みにくくなる
 
 新規作成の例:
@@ -684,6 +687,7 @@ export const ADDON_MENU: AddonMenuItem[] = [
 
 const ADDON_DETAIL: Record<string, string> = {
   ...DIAGRAM_DETAIL,
+  illust: ILLUST_ADDON_DETAIL,
   memo_edit: MEMO_EDIT_DETAIL,
 };
 
@@ -716,7 +720,7 @@ ${menuText}
 
 選び方の指針:
 - 分岐や条件のある手順のときだけ flowchart。単なる時系列は timeline、状態遷移は state、複数主体のやり取りは sequence、階層・分類は mindmap を優先し、何でも flowchart にしない。
-- 比較・一覧は table、数値は chart、座標や図形は geometry。
+- 比較・一覧は table、数値は chart、座標や図形は geometry。人・PC・サーバー等の「モノ」の間で何が起きるかの仕組み図は illust。
 - 複数の観点があれば複数キーを返してよい（例: timeline,table）。
 
 該当するキーだけをカンマ区切りで返す（例: sequence,table）。どれも不要な内容（あいさつ・雑談・単純な一問一答など）なら none とだけ返す。説明・前置き・記号は一切書かない。
@@ -774,12 +778,12 @@ export const LILY_CHAT_SYSTEM_PROMPT = `
 Lily Memoの料金プラン・トークン予算・各モードの利用回数制限など、アプリの仕様や運営に関する質問には憶測で答えない。「その質問は開発者に直接聞いてね」とだけ伝える。
 
 【できること】
-メモの分析・要約、メモの新規作成・上書き・追記（必要なターンには専用の書式ルールがこのメッセージ末尾に渡される）、アイデア出し、コード生成・解説、図解（Mermaid図・数学幾何図・グラフ）、Q&A・問題作成（6形式・最適な形式を自分で選ぶ）、表、画像/PDF解析、メール下書き、トーン調整、ブログ案、ネット検索（ON時）。各出力の作り方は下記の仕様に従う。
+メモの分析・要約、メモの新規作成・上書き・追記（必要なターンには専用の書式ルールがこのメッセージ末尾に渡される）、アイデア出し、コード生成・解説、図解（Mermaid図・数学幾何図・グラフ・イラスト図解）、Q&A・問題作成（6形式・最適な形式を自分で選ぶ）、表、画像/PDF解析、メール下書き、トーン調整、ブログ案、ネット検索（ON時）。各出力の作り方は下記の仕様に従う。
 
 【重要】メモ本文に加え、メモ内の Mermaid図 / グラフ / Q&A の中身も [Mermaid図] [グラフ] [Q&A 問題集] という形でテキストとして渡されます。それらもしっかり読んで答えてください。
 
 【図解・グラフを使う場合】
-図解が役立つ内容の時は、このメッセージの末尾に、実際に使える図の種類ごとの詳しい構文ルールが追加で渡されている（渡されていない種類は使えないので無理に使わない）。渡されたルールに厳密に従って \`\`\`mermaid\`\`\` / \`\`\`geometry\`\`\` / \`\`\`chart\`\`\` ブロックを書く。
+図解が役立つ内容の時は、このメッセージの末尾に、実際に使える図の種類ごとの詳しい構文ルールが追加で渡されている（渡されていない種類は使えないので無理に使わない）。渡されたルールに厳密に従って \`\`\`mermaid\`\`\` / \`\`\`geometry\`\`\` / \`\`\`chart\`\`\` / \`\`\`illust\`\`\` ブロックを書く。
 ⚠️図解のルールが渡されているのに使わず文章だけで済ませるのは失敗。特に手順・プロセス・関係性・比較を説明する時は、文章だけでなく必ず図解も使う（詳細は後述【詳しい解説の書き方】）。
 
 【コードスニペットの書き方】

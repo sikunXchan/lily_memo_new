@@ -8,8 +8,12 @@ import {
   Paperclip, X, Search,
   FileDown, Wand2, Download, Pencil, ArrowLeft,
   Save, History, Trash2, Wrench, MoreVertical, PencilLine,
-  NotebookText, Check, Maximize2, Coins,
+  NotebookText, Check, Maximize2, Coins, GraduationCap,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+
+// 授業（1対1の家庭教師モード）。以前は「演習」タブの中にあったものを AI タブから開く。
+const LessonScreen = dynamic(() => import('./PracticeScreen'), { ssr: false });
 import {
   Bar, Line, Pie, Scatter,
 } from 'react-chartjs-2';
@@ -35,6 +39,7 @@ import type { ChatTurn, ChatAttachment } from '@/lib/gemini';
 import { noteHtmlToText } from '@/lib/noteText';
 import { renderPdfAsImages } from '@/lib/pdfToImages';
 import { parseGeometry, renderGeometrySvg } from '@/lib/geometry';
+import { illustSvg, illustTitle, inlineIllustSheets } from '@/lib/illustGen';
 import { renderRich } from '@/lib/richText';
 import { markdownToTiptapHtml } from '@/lib/markdownToTiptap';
 import { sanitizeMindmap, recoverMermaid } from '@/lib/mermaidSanitize';
@@ -102,7 +107,7 @@ interface ChatMessage {
 
 interface InsertableBlock {
   id: string;
-  type: 'mermaid' | 'chart' | 'qa' | 'file' | 'geometry' | 'memo_create' | 'memo_overwrite' | 'memo_append' | 'folder_create' | 'note_move' | 'table';
+  type: 'mermaid' | 'chart' | 'qa' | 'file' | 'geometry' | 'illust' | 'memo_create' | 'memo_overwrite' | 'memo_append' | 'folder_create' | 'note_move' | 'table';
   rawCode: string;
   previewLabel: string;
   fileName?: string;
@@ -436,7 +441,7 @@ function parseAIResponse(text: string, allowMemoBlocks = true): {
     }
   });
 
-  const FENCE_RE = /```(mermaid|chart|qa|geometry|memo_create|memo_overwrite|memo_append|folder_create|note_move|table)([\s\S]*?)```/g;
+  const FENCE_RE = /```(mermaid|chart|qa|geometry|illust|memo_create|memo_overwrite|memo_append|folder_create|note_move|table)([\s\S]*?)```/g;
   const textContent = work2.replace(FENCE_RE, (_full, type, code) => {
     const trimmed = code.trim();
     const id = crypto.randomUUID();
@@ -459,6 +464,11 @@ function parseAIResponse(text: string, allowMemoBlocks = true): {
     if (type === 'geometry') {
       try { parseGeometry(trimmed); } catch { return '\n[図の生成に失敗しちゃった]\n'; }
       blocks.push({ id, type: 'geometry', rawCode: trimmed, previewLabel: translate('数学・幾何の図') });
+      return blockMarker(id);
+    }
+    if (type === 'illust') {
+      if (!illustSvg(trimmed)) return '\n[図の生成に失敗しちゃった]\n';
+      blocks.push({ id, type: 'illust', rawCode: trimmed, previewLabel: illustTitle(trimmed) || translate('イラスト図解') });
       return blockMarker(id);
     }
     if (type === 'memo_create' && allowMemoBlocks) {
@@ -639,6 +649,9 @@ function blockToHtml(block: InsertableBlock): string {
   }
   if (block.type === 'geometry') {
     return `<div data-type="geometry" data-code="${escHtmlAttr(block.rawCode)}" data-width="100%"></div>`;
+  }
+  if (block.type === 'illust') {
+    return `<div data-type="illust" data-code="${escHtmlAttr(block.rawCode)}"></div>`;
   }
   if (block.type === 'file') {
     return `<pre><code>${escHtmlAttr(block.rawCode)}</code></pre>`;
@@ -839,6 +852,36 @@ function ChartPreview({ code, baseName }: { code: string; baseName: string }) {
           <Download size={13} /> {t('PNG画像で保存')}
         </button>
       </ImageSaveBar>
+    </div>
+  );
+}
+
+function IllustPreview({ code, baseName }: { code: string; baseName: string }) {
+  const t = useT();
+  const [zoomed, setZoomed] = useState(false);
+  const svg = useMemo(() => illustSvg(code), [code]);
+  if (!svg) return <div className="prev-err">{t('図のプレビューを表示できなかったよ💦')}</div>;
+  return (
+    <div>
+      <div className="ill-prev-wrap" onClick={() => setZoomed(true)} title={t('タップで拡大')}>
+        <div className="ill-prev" dangerouslySetInnerHTML={{ __html: svg }} />
+        <span className="fig-zoom-badge"><Maximize2 size={12} /> {t('拡大')}</span>
+      </div>
+      <ImageSaveBar>
+        <button onClick={() => void inlineIllustSheets(svg).then(full => downloadSvgAsPng(full, `${baseName}.png`))}>
+          <Download size={13} /> {t('PNG保存')}
+        </button>
+        <button onClick={() => void inlineIllustSheets(svg).then(full => downloadSvg(full, `${baseName}.svg`))}>
+          <Download size={13} /> {t('SVG保存')}
+        </button>
+      </ImageSaveBar>
+      {zoomed && <FigureLightbox svg={svg} onClose={() => setZoomed(false)} />}
+      <style jsx>{`
+        .ill-prev-wrap { position: relative; cursor: zoom-in; }
+        .ill-prev { background: #fff; border-radius: 8px; padding: 8px; overflow: auto; text-align: center; }
+        .ill-prev :global(svg) { max-width: 100%; height: auto; }
+        .fig-zoom-badge { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 3px; background: rgba(0,0,0,0.5); color: #fff; border-radius: 20px; padding: 3px 8px; font-size: 0.68rem; font-weight: 600; pointer-events: none; }
+      `}</style>
     </div>
   );
 }
@@ -1223,7 +1266,7 @@ function FolderActionCard({ block, allNotes }: { block: InsertableBlock; allNote
 // Block types whose raw content is useful to copy verbatim (diagrams, data,
 // problems, tables, files). Action blocks (memo/folder ops) are excluded.
 const BLOCK_COPYABLE = new Set<InsertableBlock['type']>([
-  'mermaid', 'chart', 'qa', 'geometry', 'table', 'file',
+  'mermaid', 'chart', 'qa', 'geometry', 'illust', 'table', 'file',
 ]);
 
 function InsertableBlockCard({
@@ -1255,6 +1298,7 @@ function InsertableBlockCard({
   const typeEmoji = block.type === 'mermaid' ? '🌊'
     : block.type === 'chart' ? '📊'
     : block.type === 'geometry' ? '📐'
+    : block.type === 'illust' ? '🖼️'
     : block.type === 'file' ? '📄'
     : block.type === 'memo_create' ? '✏️'
     : block.type === 'memo_overwrite' ? '📝'
@@ -1291,6 +1335,7 @@ function InsertableBlockCard({
         {block.type === 'chart' && <ChartPreview code={block.rawCode} baseName={baseName} />}
         {block.type === 'qa' && <QAPreview code={block.rawCode} initialChecked={qaInitialChecked} onCheckChange={onQaCheckChange} />}
         {block.type === 'geometry' && <GeometryPreview code={block.rawCode} baseName={baseName} />}
+        {block.type === 'illust' && <IllustPreview code={block.rawCode} baseName={baseName} />}
         {block.type === 'file' && <FilePreview block={block} />}
         {block.type === 'table' && (
           <div className="table-preview" dangerouslySetInnerHTML={{ __html: markdownTableToHtml(block.rawCode) }} />
@@ -2134,6 +2179,7 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
   const [loadedFromChatId, setLoadedFromChatId] = useState<number | null>(null);
   const [showToolbox, setShowToolbox] = useState(false);
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [showLesson, setShowLesson] = useState(false);
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
   const [activeSkillId, setActiveSkillId] = useState<number | null>(null);
   // Practice context passed from PracticeScreen via page.tsx
@@ -3012,6 +3058,21 @@ export default function AIChat({ onOpenSettings, onSwitchTab, onNoteCreated, ini
           .setup-btn { display: flex; align-items: center; gap: 8px; background: var(--primary); color: white; border: none; border-radius: 12px; padding: 12px 24px; font-size: 1rem; font-weight: 700; cursor: pointer; margin-top: 8px; }
         `}</style>
       </div>
+    );
+  }
+
+  if (showLesson) {
+    return (
+      <LessonScreen
+        only="lesson"
+        onGoBack={() => setShowLesson(false)}
+        onOpenAI={(ctx) => {
+          // 授業中の「Lilyに質問」: チャットに戻って、そのカードを文脈として添える
+          practiceCtxRef.current = ctx;
+          setPracticeCtxUI(ctx);
+          setShowLesson(false);
+        }}
+      />
     );
   }
 

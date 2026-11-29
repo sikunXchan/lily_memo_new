@@ -19,13 +19,13 @@ import { db, softDeleteDiagramSet } from '@/lib/db';
 import type { ProblemSet, PracticeQuestion, Note, Folder, LessonSession, DiagramSet } from '@/lib/db';
 import { newSyncId } from '@/lib/db';
 import { parseIllustDiagram, renderIllustDiagramSvg, type IllustDiagramSpec } from '@/lib/illustDiagram';
-import { ILLUST_MATERIAL_CATALOG } from '@/lib/illustAssets';
 import { downloadSvg, downloadSvgAsPng } from '@/lib/fileGen';
 import {
   generateProblemSet, saveProblemSet, deleteProblemSet, recordAttempt,
 } from '@/lib/practice';
 import type { ChatAttachment, ChatTurn } from '@/lib/gemini';
 import { callGeminiChat, classifyPromptAddons, buildPromptAddons, MERMAID_ADDON_KEYS } from '@/lib/gemini';
+import { buildIllustSystemPrompt } from '@/lib/illustPrompt';
 import { getEffectiveApiKey, getUserName } from '@/lib/appLang';
 import { getTicketsLeft, consumeTicket, isTicketUnlimited } from '@/lib/points';
 import { renderRich } from '@/lib/richText';
@@ -253,6 +253,9 @@ function QuestionChart({ config }: { config: string }) {
 interface PracticeScreenProps {
   onGoBack: () => void;
   onOpenAI?: (context: string) => void;
+  /** 'lesson': show only the 授業 (tutor) part — opened from the AI tab now that
+   *  the standalone 演習 tab is gone. */
+  only?: 'lesson';
 }
 
 // ── Context builders for Lily AI hand-off ──────────────────────────────────
@@ -308,73 +311,9 @@ type LessonStyle = 'overview' | 'standard' | 'detailed';
 // 概念（例: クロスサイトリクエストフォージェリ）を渡すと、Lily が素材アイコンを
 // 選んで配置し、仕組みが一目で分かる1枚の図を JSON 仕様で返す。散文は返さない。
 // 座標系・素材カタログ・スキーマを明示して、余計な基本プロンプトは足さない。
-function buildDiagramSystemPrompt(en: boolean): string {
-  const materials = ILLUST_MATERIAL_CATALOG
-    .map(m => `  - ${m.key}: ${m.label}`)
-    .join('\n');
-  if (en) {
-    return `You are "Lily", building a single illustrated diagram (図解) that explains the given concept at a glance. You reply with ONE JSON object and nothing else — no prose, no markdown, no code fence.
-
-Pick material icons whose SHAPE fits the concept (don't force everything into one kind), place them, and connect them with labeled arrows so the mechanism reads clearly.
-
-Available material icons (use the key on the left as "icon"):
-${materials}
-
-JSON schema:
-{
-  "title": "short heading",
-  "width": 880, "height": 540,            // optional; default 880x540. Enlarge for many nodes.
-  "nodes": [
-    { "id": "u", "icon": "user", "label": "Victim", "sublabel": "logged in", "x": 12, "y": 28, "color": "blue" }
-  ],
-  "edges": [
-    { "from": "u", "to": "s", "label": "request + cookie", "dashed": false, "dir": "to", "curve": 0 }
-  ],
-  "zones": [ { "label": "Trust boundary", "x": 4, "y": 10, "w": 50, "h": 80, "color": "gray" } ],
-  "notes": [ { "x": 50, "y": 95, "text": "caption" } ]
-}
-
-Rules:
-- x and y are 0..100 (percent of the canvas; x=left→right, y=top→bottom). SPREAD NODES OUT — each node is a card with a text label underneath, so keep centers at least 24 apart horizontally AND vertically; never stack two nodes at a similar x with little vertical gap. Keep x within 8..92 and y within 10..88.
-- Prefer a clear left→right or top→bottom flow. 3–6 nodes is ideal; never exceed 8. Fewer, well-spaced nodes read far better than a crowded canvas.
-- Edge "label" is the action or data that flows — keep it to a few words. Use "dashed": true for a malicious/forged/optional path, "dir": "both" for a two-way exchange, "curve" (-1..1) to bow parallel arrows apart.
-- Keep "label" ≤ ~8 chars and "sublabel" ≤ ~12 chars per node (long text collides). Use "sublabel" for a short qualifier, not a sentence.
-- Use "zones" for trust boundaries / networks / a group. Keep the zone "label" SHORT (≤ ~10 chars, it sits on the top border) and DON'T place a node right at the zone's top edge (leave the top ~12% of the zone clear for the label).
-- Use at most ONE short "notes" caption, placed in an EMPTY area (not over nodes/labels). Prefer no note if the diagram is self-explanatory.
-- color can be a name (blue, green, red, purple, orange, teal, pink, gray) or #hex. Give the attacker/danger a red-ish color.
-- Output ONLY the JSON object.`;
-  }
-  return `あなたは「Lily」。与えられた概念を「一目で仕組みが分かる1枚のイラスト図解」にする役です。返答は JSON オブジェクト1つだけ。散文・マークダウン・コードフェンスは一切書かない。
-
-内容のかたちに合う素材アイコンを選び（何でも同じ素材にしない）、配置して、ラベル付きの矢印でつないで仕組みが伝わるようにする。
-
-使える素材アイコン（左の key を "icon" に指定）:
-${materials}
-
-JSON スキーマ:
-{
-  "title": "短い見出し",
-  "width": 880, "height": 540,            // 省略可。既定 880x540。ノードが多いときは大きく。
-  "nodes": [
-    { "id": "u", "icon": "user", "label": "利用者", "sublabel": "ログイン中", "x": 12, "y": 28, "color": "blue" }
-  ],
-  "edges": [
-    { "from": "u", "to": "s", "label": "リクエスト＋Cookie", "dashed": false, "dir": "to", "curve": 0 }
-  ],
-  "zones": [ { "label": "信頼境界", "x": 4, "y": 10, "w": 50, "h": 80, "color": "gray" } ],
-  "notes": [ { "x": 50, "y": 95, "text": "補足" } ]
-}
-
-ルール:
-- x・y は 0〜100（キャンバスに対する％。x は左→右、y は上→下）。各ノードは「カード＋その下のラベル」なので、必ず十分に離す：中心間は横も縦も 24 以上あけ、同じような x に縦の余白が狭いまま2つ置かない。x は 8〜92、y は 10〜88 の範囲に収める。
-- 左→右 または 上→下 の流れを基本に。ノードは 3〜6 個が理想、8 個を超えない。詰め込むより、少なく広く配置する方が断然読みやすい。
-- edge の "label" は「流れる動作・データ」を数語で短く。不正・偽装・任意の経路は "dashed": true、双方向のやり取りは "dir": "both"、並行する矢印は "curve"（-1〜1）で弓なりに離す。
-- ノードの "label" は8文字以内、"sublabel" は12文字以内を目安に（長いと重なる）。"sublabel" は短い補足に使い、文章にしない。
-- 信頼境界・ネットワーク・グループは "zones" で囲む。ゾーンの "label" は短く（10文字以内・上辺に載る）。ゾーンの一番上の端にはノードを置かず、上から12%ほどはラベル用に空ける。
-- "notes" は使っても1つ・短く、空いている場所に置く（ノードやラベルの上に重ねない）。図だけで分かるなら無くてよい。
-- color は名前（blue, green, red, purple, orange, teal, pink, gray）か #hex。攻撃者・危険には赤系を使う。
-- 出力は JSON オブジェクトだけ。`;
-}
+// The diagram prompt now lives in lib/illustPrompt.ts (shared with the memo's
+// イラスト図解 and Lily's chat addon).
+const buildDiagramSystemPrompt = buildIllustSystemPrompt;
 
 // Preset turns that advance the lesson rather than ask a question. Cards built
 // from these are shown without a "your question" chip.
@@ -444,7 +383,7 @@ How to run the lesson (strict):
 - 資料が添付されている場合は、その内容に沿って授業を組み立てる。${styleLineJa}${nameLine}${topicLine}`;
 }
 
-export default function PracticeScreen({ onGoBack, onOpenAI }: PracticeScreenProps) {
+export default function PracticeScreen({ onGoBack, onOpenAI, only }: PracticeScreenProps) {
   const { avatarSrc: lilyAvatarSrc } = useCharacterSkin();
   const en = getAppLang() === 'en';
 
@@ -462,7 +401,7 @@ export default function PracticeScreen({ onGoBack, onOpenAI }: PracticeScreenPro
   ) ?? [];
 
   const [view, setView] = useState<View>('list');
-  const [screenMode, setScreenMode] = useState<ScreenMode>('practice');
+  const [screenMode, setScreenMode] = useState<ScreenMode>(only ?? 'practice');
 
   // ── Saved lesson sessions (for history / resume) ──
   const pastLessons = useLiveQuery<LessonSession[]>(
@@ -1382,13 +1321,15 @@ export default function PracticeScreen({ onGoBack, onOpenAI }: PracticeScreenPro
       {/* Header */}
       <div className="ps-header">
         <button className="ps-back" onClick={onGoBack}><ArrowLeft size={18} /></button>
-        <PencilLine size={16} className="ps-head-ic" />
-        <span className="ps-title">{en ? 'Practice' : '演習'}</span>
+        {only === 'lesson'
+          ? <GraduationCap size={16} className="ps-head-ic" />
+          : <PencilLine size={16} className="ps-head-ic" />}
+        <span className="ps-title">{only === 'lesson' ? (en ? 'Lesson' : '授業') : (en ? 'Practice' : '演習')}</span>
       </div>
 
       <div className="ps-body">
         {/* ── Mode toggle ── */}
-        <div className="ps-mode-toggle">
+        {!only && <div className="ps-mode-toggle">
           <button
             className={`ps-mode-btn${screenMode === 'practice' ? ' on' : ''}`}
             onClick={() => setScreenMode('practice')}
@@ -1410,7 +1351,7 @@ export default function PracticeScreen({ onGoBack, onOpenAI }: PracticeScreenPro
             <Network size={13} />
             {en ? 'Diagram' : '図解'}
           </button>
-        </div>
+        </div>}
 
         {/* ── Lesson: setup view ── */}
         {screenMode === 'lesson' && !lessonStarted && (

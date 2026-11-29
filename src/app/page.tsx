@@ -23,11 +23,10 @@ const FocusMode = dynamic(() => import('@/components/FocusMode'), { ssr: false }
 const MemoTreeScreen = dynamic(() => import('@/components/MemoTreeScreen'), { ssr: false });
 const TodoScreen = dynamic(() => import('@/components/TodoScreen'), { ssr: false });
 const TrophyRoom = dynamic(() => import('@/components/TrophyRoom'), { ssr: false });
-const PracticeScreen = dynamic(() => import('@/components/PracticeScreen'), { ssr: false });
 const NewsScreen = dynamic(() => import('@/components/NewsScreen'), { ssr: false });
 const AnnouncementModal = dynamic(() => import('@/components/AnnouncementModal'), { ssr: false });
 const InstallPrompt = dynamic(() => import('@/components/InstallPrompt'), { ssr: false });
-type TabType = 'memos' | 'pdf' | 'settings' | 'ai' | 'study' | 'todo' | 'practice' | 'news';
+type TabType = 'memos' | 'pdf' | 'settings' | 'ai' | 'study' | 'todo' | 'news';
 
 export default function Home() {
   const [activeNoteId, setActiveNoteId] = useState<number | undefined>();
@@ -44,7 +43,6 @@ export default function Home() {
   const [showTrophy, setShowTrophy] = useState(false);
   // 'bubbles' = BubbleHome, 'notes' = old HomeHero note list
   const [mobilePage, setMobilePage] = useState<'bubbles' | 'notes'>('bubbles');
-  const [practiceAIContext, setPracticeAIContext] = useState<string | null>(null);
 
   useEffect(() => {
     const checkLayout = () => {
@@ -121,7 +119,6 @@ export default function Home() {
   const openSettings = () => { setActiveTab('settings'); setActiveNoteId(undefined); };
   const openPDF = () => { setActiveTab('pdf'); setActiveNoteId(undefined); };
   const openAI = () => { setActiveTab('ai'); setActiveNoteId(undefined); };
-  const openAIWithContext = (ctx: string) => { setPracticeAIContext(ctx); setActiveTab('ai'); setActiveNoteId(undefined); };
   const goHome = () => {
     setActiveTab('memos');
     setActiveNoteId(undefined);
@@ -209,10 +206,6 @@ export default function Home() {
                 {isMobile && activeTab === 'todo' && (
                   <TodoScreen onGoBack={goHome} />
                 )}
-                {/* Practice / 演習 screen */}
-                {isMobile && activeTab === 'practice' && (
-                  <PracticeScreen onGoBack={goHome} onOpenAI={openAIWithContext} />
-                )}
                 {/* News / ニュース screen */}
                 {activeTab === 'news' && (
                   <NewsScreen onGoBack={goHome} onSwitchTab={(tab) => { setActiveTab(tab as TabType); setActiveNoteId(undefined); }} />
@@ -231,8 +224,6 @@ export default function Home() {
                     onOpenSettings={openSettings}
                     onSwitchTab={(tab) => { setActiveTab(tab as TabType); setActiveNoteId(undefined); }}
                     onNoteCreated={(id) => { setActiveNoteId(id); setActiveTab('memos'); }}
-                    initialContext={practiceAIContext ?? undefined}
-                    onContextConsumed={() => setPracticeAIContext(null)}
                   />
                 )}
                 {activeTab === 'study' && (

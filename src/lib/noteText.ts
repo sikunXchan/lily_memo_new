@@ -47,6 +47,23 @@ export function noteHtmlToText(html: string, excludeChecked = false): string {
     el.replaceWith(doc.createTextNode(`\n[幾何の図 (JSON)]\n${code}\n`));
   });
 
+  // イラスト図解: AI には JSON 丸ごとより「何が何にどうつながるか」の方が読みやすい
+  doc.querySelectorAll('div[data-type="illust"]').forEach(el => {
+    let text = '';
+    try {
+      const spec = JSON.parse(el.getAttribute('data-code') || '{}') as {
+        title?: string;
+        nodes?: { id?: string; label?: string; sublabel?: string }[];
+        edges?: { from?: string; to?: string; label?: string }[];
+      };
+      const name = new Map((spec.nodes ?? []).map(n => [n.id, n.label || n.id || '']));
+      const nodes = (spec.nodes ?? []).map(n => `${n.label ?? ''}${n.sublabel ? `（${n.sublabel}）` : ''}`).join('、');
+      const edges = (spec.edges ?? []).map(e => `${name.get(e.from) ?? e.from} → ${name.get(e.to) ?? e.to}${e.label ? `：${e.label}` : ''}`).join('\n');
+      text = `${spec.title ?? ''}\n登場するもの: ${nodes}\n${edges}`;
+    } catch { /* unreadable spec */ }
+    el.replaceWith(doc.createTextNode(`\n[イラスト図解]\n${text}\n`));
+  });
+
   doc.querySelectorAll('div[data-type="qa"]').forEach(el => {
     let pairs: { q: string; a: string; checked?: boolean }[] = [];
     try {
