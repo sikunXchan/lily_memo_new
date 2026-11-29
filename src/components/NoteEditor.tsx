@@ -5,6 +5,9 @@ import { useEditor, EditorContent, ReactNodeViewRenderer } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import type { ChainedCommands } from '@tiptap/core';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { liveQuery } from 'dexie';
+import { mergeBlocks, type JsonNode } from '@/lib/noteMerge';
+import { DOMParser as PMDOMParser } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { ResizableImageExtension, MarkdownTextStyle, MarkdownHighlight } from '@/lib/extensions';
@@ -22,13 +25,15 @@ import {
   GitBranch, X, Pencil, FolderInput, Check,
   Undo, Redo, Image as ImageIcon, Loader2, BookOpen, Compass,
   Search, ChevronUp, ChevronDown, SquareCheck, Plus, Table2,
-  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease,
+  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
+import IllustInsertSheet from './IllustInsertSheet';
+import ShareNoteSheet from './ShareNoteSheet';
 
-import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
+import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, IllustExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -150,6 +155,8 @@ export default function NoteEditor({ noteId, onClose, onSelectNote, embedded = f
   const [showInsertMenu, setShowInsertMenu] = useState(false);
   const [showColorMenu, setShowColorMenu] = useState(false);
   const [showMdHelp, setShowMdHelp] = useState(false);
+  const [showIllustSheet, setShowIllustSheet] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   // The selection at the moment the color sheet opens. Opening the sheet
   // moves DOM focus to a toolbar button outside the editor, and by the time
   // a swatch is tapped, ProseMirror's selection has been observed to drift
@@ -164,6 +171,27 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   const isLoadingContentRef = useRef(true);
   const noteIdRef = useRef(noteId);
   noteIdRef.current = noteId;
+  // 本文の同期まわり。syncedContentRef は「DB にあるとこの端末が知っている本文」
+  // （読み込み・保存のたびに更新）で、他の端末の編集が届いたときの 3-way マージの
+  // 基準になる。absorbRemoteRef はそのマージ処理（下の useEffect で設定）。
+  const syncedContentRef = useRef('');
+  const absorbRemoteRef = useRef<(theirs: string) => void>(() => {});
+  const titleFocusedRef = useRef(false);
+  // 本文を保存する。DB の本文が、この端末が最後に知っている本文から変わっていたら
+  // （= 他の端末の編集が届いた直後）上書きせず、マージ処理に回す。
+  const persistContent = async (id: number, content: string) => {
+    let theirs: string | null = null;
+    await db.transaction('rw', db.notes, async () => {
+      const cur = await db.notes.get(id);
+      if (cur && cur.type !== 'handwriting' && cur.content !== syncedContentRef.current && cur.content !== content) {
+        theirs = cur.content;
+        return;
+      }
+      syncedContentRef.current = content;
+      await db.notes.update(id, { content, updatedAt: Date.now() });
+    });
+    if (theirs !== null && noteIdRef.current === id) absorbRemoteRef.current(theirs);
+  };
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const scrollerInnerRef = useRef<HTMLDivElement>(null);
@@ -202,6 +230,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       ChartExtension,
       QAExtension,
       GeometryExtension,
+      IllustExtension,
       HandwritingExtension,
       MathInlineExtension,
       MathBlockExtension,
@@ -235,8 +264,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         setIsSaving(true);
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = setTimeout(async () => {
+          saveTimeoutRef.current = null;
           try {
-            await db.notes.update(currentNoteId, { content, updatedAt: Date.now() });
+            await persistContent(currentNoteId, content);
           } finally {
             setIsSaving(false);
           }
@@ -256,8 +286,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       if (!editor || !noteIdRef.current) return;
       const noteId = noteIdRef.current;
       setTimeout(() => {
-        const content = editor.getHTML();
-        db.notes.update(noteId, { content, updatedAt: Date.now() });
+        if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
+        void persistContent(noteId, editor.getHTML());
       }, 0);
     };
     window.addEventListener('qa-checkbox-toggled', handler);
@@ -274,10 +304,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     const saveNow = () => {
       const id = noteIdRef.current;
       if (!id) return;
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
       setIsSaving(true);
-      void db.notes.update(id, { content: editor.getHTML(), updatedAt: Date.now() })
-        .finally(() => setIsSaving(false));
+      void persistContent(id, editor.getHTML()).finally(() => setIsSaving(false));
     };
     const qaNodes = () => {
       const found: { pos: number; node: import('@tiptap/pm/model').Node }[] = [];
@@ -297,7 +326,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       const target = qaNodes()[d.block];
       const pairs = target && Array.isArray(target.node.attrs.pairs) ? target.node.attrs.pairs as { q: string; checked?: boolean }[] : null;
       if (!target || !pairs || pairs[d.index]?.q !== d.q) { d.handled = false; return; }
-      const next = pairs.map((p, i) => (i === d.index ? { ...p, checked: d.checked } : p));
+      const next = pairs.map((p, i) => (i === d.index ? { ...p, checked: d.checked, checkedAt: Date.now() } : p));
       editor.view.dispatch(editor.state.tr.setNodeMarkup(target.pos, undefined, { ...target.node.attrs, pairs: next }));
       saveNow();
       d.handled = true;
@@ -322,6 +351,95 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       window.removeEventListener(QA_APPEND_EVENT, onAppend);
     };
   }, [editor]);
+
+  // 他の端末の編集を、開いているエディタに取り込む。
+  // エディタは開いた時点の本文を持ち続けるので、以前は他の端末で書いた本文や ✓ が
+  // 見えず、次の保存で古い本文のまま上書きしていた。DB の本文が変わったら
+  // 「最後に同期した本文 / 画面の本文 / 届いた本文」で 3-way マージする
+  // （lib/noteMerge.ts）。この端末で何も書いていなければ届いた本文がそのまま入り、
+  // 入力中でも別のブロックの変更は両方残る。カーソル位置は保つ。
+  useEffect(() => {
+    if (!editor) return;
+    const toBlocks = (html: string): JsonNode[] => {
+      const dom = new window.DOMParser().parseFromString(html || '', 'text/html');
+      return (PMDOMParser.fromSchema(editor.schema).parse(dom.body).toJSON().content ?? []) as JsonNode[];
+    };
+    const absorb = (theirsHtml: string) => {
+      const id = noteIdRef.current;
+      if (!id || editor.isDestroyed || isLoadingContentRef.current) return;
+      if (theirsHtml === syncedContentRef.current) return;     // our own save / nothing new
+      const mineHtml = editor.getHTML();
+      if (theirsHtml === mineHtml) { syncedContentRef.current = theirsHtml; return; }
+
+      let merged: JsonNode[];
+      let mineIndex: number[];
+      try {
+        ({ blocks: merged, mineIndex } = mergeBlocks(
+          toBlocks(syncedContentRef.current),
+          (editor.getJSON().content ?? []) as JsonNode[],
+          toBlocks(theirsHtml),
+        ));
+      } catch (e) {
+        console.error('note merge failed', e);
+        return;
+      }
+
+      // Where the caret is: top-level block + offset inside it.
+      const hadFocus = editor.isFocused;
+      const { from } = editor.state.selection;
+      let caretBlock = -1, caretInner = 0;
+      editor.state.doc.forEach((node, offset, index) => {
+        if (caretBlock < 0 && from >= offset && from <= offset + node.nodeSize) { caretBlock = index; caretInner = from - offset; }
+      });
+
+      // The pending debounced save holds pre-merge text — the merged body
+      // (which includes it) is saved below instead.
+      if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
+      editor.chain()
+        .command(({ tr }) => { tr.setMeta('addToHistory', false); return true; })
+        .setContent({ type: 'doc', content: merged }, { emitUpdate: false })
+        .run();
+
+      if (hadFocus && caretBlock >= 0 && mineIndex[caretBlock] >= 0) {
+        let pos = -1;
+        editor.state.doc.forEach((node, offset, index) => {
+          if (index === mineIndex[caretBlock]) pos = offset + Math.min(caretInner, node.nodeSize - 1);
+        });
+        if (pos >= 0) { try { editor.commands.setTextSelection(pos); } catch { /* keep default */ } }
+      }
+
+      syncedContentRef.current = theirsHtml;
+      const mergedHtml = editor.getHTML();
+      if (mergedHtml !== theirsHtml) {
+        // Local edits were kept on top of theirs → save the combined body.
+        setIsSaving(true);
+        void persistContent(id, mergedHtml).finally(() => setIsSaving(false));
+      } else {
+        setIsSaving(false);
+      }
+    };
+    absorbRemoteRef.current = absorb;
+
+    const sub = liveQuery(() => db.notes.get(noteId)).subscribe(rec => {
+      if (!rec || noteIdRef.current !== noteId || isLoadingContentRef.current) return;
+      // Title / folder changed on another device (don't fight the title field while typing).
+      setNote(prev => {
+        if (!prev || prev.id !== rec.id) return prev;
+        const title = titleFocusedRef.current ? prev.title : rec.title;
+        if (title === prev.title && rec.folderId === prev.folderId && rec.shareId === prev.shareId) return prev;
+        return { ...prev, title, folderId: rec.folderId, shareId: rec.shareId };
+      });
+      if (rec.type === 'handwriting') {
+        if (!saveTimeoutRef.current && rec.content !== syncedContentRef.current) {
+          syncedContentRef.current = rec.content;
+          setHwDoc(parseHandwriting(rec.content));
+        }
+        return;
+      }
+      absorb(rec.content || '');
+    });
+    return () => { sub.unsubscribe(); absorbRemoteRef.current = () => {}; };
+  }, [editor, noteId]);
 
   // 編集モード↔閲覧モード切替でエディタのeditableを制御
   // setEditable(true)するとTipTapがcontenteditable要素にフォーカスしてiOSキーボードが出るため
@@ -506,6 +624,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         if (cancelled) return;
         if (data && editor) {
           setNote(data);
+          syncedContentRef.current = data.content || '';
           if (data.type === 'handwriting') {
             setHwDoc(parseHandwriting(data.content));
             editor.commands.setContent('');
@@ -554,7 +673,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(async () => {
       try {
-        await db.notes.update(noteId, { content: serializeHandwriting(next), updatedAt: Date.now() });
+        const content = serializeHandwriting(next);
+        syncedContentRef.current = content;
+        await db.notes.update(noteId, { content, updatedAt: Date.now() });
       } finally {
         setIsSaving(false);
       }
@@ -663,7 +784,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         saveTimeoutRef.current = null;
         const content = editor.getHTML();
         try {
-          await db.notes.update(noteId, { content, updatedAt: Date.now() });
+          await persistContent(noteId, content);
         } catch (e) {
           console.error('Failed to save image:', e);
         }
@@ -800,6 +921,14 @@ const searchInputRef = useRef<HTMLInputElement>(null);
 
             <button className="btn-tool" onClick={openSearch} title={t('メモ内検索')}><Search size={18} /></button>
             {!isEditMode && <>
+              {!isHandwriting && (
+                <button
+                  className={`btn-tool${note?.shareId ? ' active' : ''}`}
+                  onClick={() => setShowShare(true)}
+                  title={note?.shareId ? t('共有中') : t('共有')}
+                  aria-label={note?.shareId ? t('共有中') : t('共有')}
+                ><Users size={18} /></button>
+              )}
               <button className="btn-tool" onClick={() => setShowFolderPicker(true)} title={t('フォルダ移動')}><FolderInput size={18} /></button>
               <button className="btn-tool btn-tool-delete" onClick={deleteNote} title={t('削除')}><Trash2 size={18} /></button>
             </>}
@@ -948,6 +1077,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                         <button className="insert-sheet-item" onClick={() => { insertChart(); setShowInsertMenu(false); }}><BarChart3 size={22} /><span>{t('グラフ')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertQA(); setShowInsertMenu(false); }}><BookOpen size={22} /><span>Q&A</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertGeometry(); setShowInsertMenu(false); }}><Compass size={22} /><span>{t('幾何')}</span></button>
+                        <button className="insert-sheet-item" onClick={() => { setShowInsertMenu(false); setShowIllustSheet(true); }}><Network size={22} /><span>{t('イラスト図解')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertTable(); setShowInsertMenu(false); }}><Table2 size={22} /><span>{t('表')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertMath(); setShowInsertMenu(false); }}><span className="insert-math-glyph" aria-hidden>√x</span><span>{t('数式')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertHandwriting(); setShowInsertMenu(false); }}><Pencil size={22} /><span>{t('手書き')}</span></button>
@@ -956,6 +1086,17 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                       </div>
                     </div>
                   </div>,
+                  document.body
+                )}
+                {showShare && note?.id != null && typeof document !== 'undefined' && createPortal(
+                  <ShareNoteSheet noteId={note.id} shareId={note.shareId || undefined} title={note.title} onClose={() => setShowShare(false)} />,
+                  document.body
+                )}
+                {showIllustSheet && typeof document !== 'undefined' && createPortal(
+                  <IllustInsertSheet
+                    onClose={() => setShowIllustSheet(false)}
+                    onInsert={(code) => { insertWithoutFocus({ type: 'illust', attrs: { code } }); setShowIllustSheet(false); }}
+                  />,
                   document.body
                 )}
                 {showMdHelp && typeof document !== 'undefined' && createPortal(
@@ -994,6 +1135,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
               className="content-title-input"
               value={note?.title || ''}
               onChange={(e) => updateTitle(e.target.value)}
+              onFocus={() => { titleFocusedRef.current = true; }}
+              onBlur={() => { titleFocusedRef.current = false; }}
               placeholder={t('タイトル...')}
               readOnly={!isEditMode}
               tabIndex={isEditMode ? 0 : -1}

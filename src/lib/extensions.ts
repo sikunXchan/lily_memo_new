@@ -10,6 +10,7 @@ const ChartComponent = dynamic(() => import('@/components/ChartComponent'), { ss
 const QAComponent = dynamic(() => import('@/components/QAComponent'), { ssr: false });
 const ResizableImageComponent = dynamic(() => import('@/components/ResizableImageComponent'), { ssr: false });
 const GeometryComponent = dynamic(() => import('@/components/GeometryComponent'), { ssr: false });
+const IllustComponent = dynamic(() => import('@/components/IllustComponent'), { ssr: false });
 const HandwritingBlockComponent = dynamic(() => import('@/components/HandwritingBlock'), { ssr: false });
 const MathComponent = dynamic(() => import('@/components/MathComponent'), { ssr: false });
 
@@ -174,6 +175,32 @@ export const GeometryExtension = Node.create({
   },
   addNodeView() {
     return ReactNodeViewRenderer(GeometryComponent);
+  },
+});
+
+// イラスト図解（素材アイコン＋矢印の仕組み図）。code は図解の JSON 仕様。
+export const IllustExtension = Node.create({
+  name: 'illust',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      code: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-code') || '',
+        renderHTML: (attributes) => ({ 'data-code': attributes.code || '' }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-type="illust"]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'illust' })];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(IllustComponent);
   },
 });
 

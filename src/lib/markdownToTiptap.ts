@@ -59,6 +59,9 @@ function fenceToHtml(lang: string, code: string): string {
   if (lang === 'geometry') {
     return `<div data-type="geometry" data-code="${escAttr(body)}" data-width="100%"></div>`;
   }
+  if (lang === 'illust') {
+    return `<div data-type="illust" data-code="${escAttr(body)}"></div>`;
+  }
   const cls = lang ? ` class="language-${lang.replace(/[^a-zA-Z0-9_-]/g, '')}"` : '';
   return `<pre><code${cls}>${escHtml(body)}</code></pre>`;
 }

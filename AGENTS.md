@@ -12,6 +12,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **手動バックアップ**: 設定画面の「バックアップをダウンロード」で JSON を書き出し、もう一方の端末で「復元ファイルをアップロード」して取り込む。
 - **ライブ同期**: コードを使った端末間同期（`src/lib/liveSync.ts`、`/api/sync/live`・`/api/sync/[code]`）。中継はするがサーバーにデータを溜め込むクラウド保存ではない。受信側のデータは送信側で上書きされる。
 
+これとは別に、**メモ単位の共有**（他人と1つのメモを一緒に編集する）がある — `src/lib/noteShare.ts`・`/api/share`。共有したメモには推測できない `shareId` が付き、その1件だけがサーバー（Upstash、`lily:share:<id>:data` / `:ts`）に置かれる。**最後の更新から90日で消える**。リンク `/?share=<id>` を知っている人は誰でも読み書きできる。競合は updatedAt の新しい方が勝ち、Q&A の ✓ は問題ごとにマージ（`qaSync`）。確認は共有中のメモの `:ts` だけを MGET し、変わったものだけ本体を読む。`shareId` はメモの項目なのでライブ同期で自分の他の端末にも伝わる（共有をやめると `''` にして伝える）。
+
 IndexedDB ではなく localStorage に居るものは、この2経路に自動では乗らない。乗せたいものは明示的にスナップショットへ畳み込む必要がある。今そうしているのは2つ:
 - **プラン・当日のトークン消費** — `src/lib/points.ts` の `getPlanSyncState()` / `applyPlanSyncState()`。
 - **ユーザーの名前・所持スキン・装備スキン** — `src/lib/profileSync.ts` の `getProfileSyncState()` / `applyProfileSyncState()`。所持スキンは**必ず和集合**（ガチャの当たりを同期で失わせない）、名前と装備スキンは打刻（`lily_user_name_at` / `lily-character-skin-at`）の新しいほうが勝つ。書き換え側は `lily-username-changed` / `lily-skins-changed` を投げるだけにして、`profileSync` がそれを拾う — 直接 import し合うと循環参照になる。

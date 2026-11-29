@@ -190,7 +190,10 @@ export default function InstanceSikun({ activeNoteId, prevNoteId, onOpenNote, is
     const saved = loadPos();
     if (saved) return saved;
     if (typeof window === 'undefined') return { x: 16, y: 80 };
-    return { x: window.innerWidth - ICON_SIZE - 12, y: 90 };
+    // Default: bottom-right, clear of the home bubbles (the old top-right spot
+    // sat on the AI bubble and swallowed its taps) and above the photo strip /
+    // the memo format bar.
+    return clampPos({ x: window.innerWidth - ICON_SIZE - 12, y: window.innerHeight - ICON_SIZE - 150 });
   });
   const [dragging, setDragging] = useState(false);
   const [mode, setMode] = useState<'closed' | 'input'>('closed');

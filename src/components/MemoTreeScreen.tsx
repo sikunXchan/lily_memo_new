@@ -3,12 +3,13 @@
 import { useState, useCallback, useRef, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin,
+  ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin, Link2, Users,
 } from 'lucide-react';
 import { db, newSyncId } from '@/lib/db';
 import type { Folder as FolderType, Note } from '@/lib/db';
 import { useT, translate } from '@/lib/i18n';
 import { getAppLang } from '@/lib/appLang';
+import { joinShare, parseShareInput } from '@/lib/noteShare';
 import { useCharacterSkin, AmbientOverlay } from './CharacterSkinContext';
 
 type SortKey = 'updated' | 'created' | 'title';
@@ -71,6 +72,25 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
   const [sort, setSort] = useState<SortKey>(loadSort);
 
   const [showNewFolder, setShowNewFolder] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
+  const [joinText, setJoinText] = useState('');
+  const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
+  const openShared = async () => {
+    const id = parseShareInput(joinText);
+    if (!id) { setJoinError(t('共有リンクの形が正しくありません。')); return; }
+    setJoining(true);
+    try {
+      const noteId = await joinShare(id);
+      setShowJoin(false);
+      setJoinText('');
+      onSelectNote(noteId);
+    } catch {
+      setJoinError(t('共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。'));
+    } finally {
+      setJoining(false);
+    }
+  };
   const [newFolderName, setNewFolderName] = useState('');
   const [renamingFolder, setRenamingFolder] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -103,6 +123,7 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
         <button className="mt-row-main" onClick={() => onSelectNote(n.id!)}>
           <span className="mt-row-top">
             <span className="mt-note-title">{n.title || t('無題のメモ')}</span>
+            {n.shareId && <span className="mt-shared" title={t('共有中')} aria-label={t('共有中')}><Users size={12} /></span>}
             <span className="mt-date">{shortDate(sort === 'created' ? n.createdAt : n.updatedAt)}</span>
           </span>
           {n.type === 'handwriting'
@@ -199,6 +220,9 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           <button className="mt-icon-btn" onClick={() => { setShowSearch(v => !v); if (showSearch) setSearchQuery(''); }}>
             <Search size={18} />
           </button>
+          <button className="mt-icon-btn" onClick={() => { setShowJoin(v => !v); setJoinError(''); }} title={t('共有されたメモを開く')} aria-label={t('共有されたメモを開く')}>
+            <Link2 size={18} />
+          </button>
           <button className="mt-icon-btn" onClick={openNewFolder} title={t('フォルダを追加')}>
             <FolderPlus size={18} />
           </button>
@@ -225,6 +249,27 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           <button className="mt-cancel-btn" onClick={cancelNewFolder}>
             <X size={16} />
           </button>
+        </div>
+      )}
+
+      {/* Open a memo someone shared (paste the link) */}
+      {showJoin && (
+        <div className="mt-new-folder-form mt-join">
+          <input
+            className="mt-new-folder-input"
+            value={joinText}
+            onChange={e => { setJoinText(e.target.value); setJoinError(''); }}
+            placeholder={t('共有リンクを貼り付け')}
+            autoFocus
+            onKeyDown={e => { if (e.key === 'Enter') void openShared(); if (e.key === 'Escape') setShowJoin(false); }}
+          />
+          <button className="mt-confirm-btn" onClick={() => void openShared()} disabled={!joinText.trim() || joining} aria-label={t('開く')}>
+            <Check size={16} />
+          </button>
+          <button className="mt-cancel-btn" onClick={() => setShowJoin(false)} aria-label={t('キャンセル')}>
+            <X size={16} />
+          </button>
+          {joinError && <p className="mt-join-err">{joinError}</p>}
         </div>
       )}
 
@@ -325,12 +370,8 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
           flex-shrink: 0;
         }
-        .mt-back {
-          width: 34px; height: 34px; border-radius: 50%;
-          border: 1px solid #ffe0e8; background: rgba(255,255,255,.8);
-          display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: #ff8da1; flex-shrink: 0;
-        }
+        /* shared back-button look (same on every screen) */
+        .mt-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .mt-title {
           font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 800;
           background: linear-gradient(120deg, #ff8da1, #93c5fd);
@@ -365,6 +406,8 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           color: #4a4045; outline: none; font-family: inherit;
         }
         .mt-new-folder-input:focus { border-color: #ff8da1; }
+        .mt-join { flex-wrap: wrap; }
+        .mt-join-err { flex-basis: 100%; margin: 4px 2px 0; font-size: .76rem; color: #e53e3e; }
         .mt-confirm-btn {
           width: 34px; height: 34px; border-radius: 50%; border: none;
           background: linear-gradient(135deg, #ffb6c1, #ff8da1); color: #fff;
@@ -516,6 +559,7 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
         .mt-row-main:active { background: rgba(255,182,193,.12); }
         .mt-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
         .mt-row .mt-note-title { font-size: .9rem; font-weight: 700; color: #3d3438; }
+        .mt-shared { flex-shrink: 0; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, #ff8da1 16%, transparent); color: #ff8da1; }
         .mt-date { flex-shrink: 0; font-size: .72rem; color: #9a8d90; font-variant-numeric: tabular-nums; }
         .mt-preview {
           font-size: .78rem; color: #8a7d80; line-height: 1.45;

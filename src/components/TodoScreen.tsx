@@ -50,6 +50,11 @@ function addDaysIso(iso: string, n: number): string {
   return isoOf(d);
 }
 
+async function softDeleteTodos(ids: number[]) {
+  const now = Date.now();
+  await Promise.all(ids.map(id => db.todos.update(id, { deletedAt: now, updatedAt: now })));
+}
+
 interface TodoScreenProps {
   onGoBack: () => void;
 }
@@ -59,6 +64,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
   const { homeBackgroundSrc } = useCharacterSkin();
   const [newText, setNewText]   = useState('');
   const [swipedId, setSwipedId] = useState<number | null>(null);
+  const [showDone, setShowDone] = useState(false);
   const touchStartX = useRef(0);
   const inputRef    = useRef<HTMLInputElement>(null);
 
@@ -127,13 +133,17 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
 
   const listTodos = todos.filter(t => !t.dueDate);
   const pending  = listTodos.filter(t => !t.done);
+  const doneList = listTodos.filter(t => t.done);
+  const clearDone = () => softDeleteTodos(doneList.map(td => td.id!));
 
   // Sections are built as plain data and mapped INLINE in the return below.
   // styled-jsx only injects its scoping className onto JSX written lexically
   // inside the returned JSX tree — JSX returned from a separate helper
   // function does NOT get scoped, which silently breaks every rule here.
+  // 完了したタスクは消さずに「完了」へ（以前はチェックで即削除されていた）。
   const sections = [
     { key: 'pending', dotClass: 'active-dot', label: 'やること', list: pending },
+    { key: 'done', dotClass: 'done-dot', label: '完了', list: showDone ? doneList : [] },
   ].filter(s => s.list.length > 0);
 
   return (
@@ -277,11 +287,10 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
       {/* List */}
       {view === 'list' && (
       <div className="td-scroll">
-        {listTodos.length === 0 && (
+        {pending.length === 0 && (
           <div className="td-empty">
-            <span className="td-empty-icon">🎯</span>
-            <p className="td-empty-title">{t('タスクをゼロに！')}</p>
-            <p className="td-empty-sub">{t('上の入力欄から追加してね')}</p>
+            <p className="td-empty-title">{doneList.length > 0 ? t('ぜんぶ終わりました') : t('タスクはまだありません')}</p>
+            <p className="td-empty-sub">{t('上の入力欄から追加できます')}</p>
           </div>
         )}
 
@@ -298,7 +307,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
                 <div key={todo.id} className={`td-item${todo.pinned ? ' pinned-item' : ''}`}>
                   <div className={`td-inner${swiped ? ' slid' : ''}`}>
                     <div
-                      className={`td-card${todo.pinned ? ' pinned' : ''}`}
+                      className={`td-card${todo.pinned ? ' pinned' : ''}${todo.done ? ' done' : ''}`}
                       onTouchStart={e => { touchStartX.current = e.touches[0].clientX; }}
                       onTouchEnd={e => {
                         const dx = touchStartX.current - e.changedTouches[0].clientX;
@@ -308,11 +317,11 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
                       onClick={() => { if (swiped) setSwipedId(null); }}
                     >
                       <button
-                        className="td-check"
-                        onClick={e => { e.stopPropagation(); void deleteTodo(todo.id!); }}
-                        aria-label={t('完了にする')}
+                        className={`td-check${todo.done ? ' checked' : ''}`}
+                        onClick={e => { e.stopPropagation(); void toggleDone(todo); }}
+                        aria-label={t(todo.done ? '未完了に戻す' : '完了にする')}
                       >
-                        <Check size={11} strokeWidth={3.5} />
+                        {todo.done && <Check size={12} strokeWidth={3.5} />}
                       </button>
 
                       <span className="td-text">{todo.text}</span>
@@ -344,6 +353,17 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
             })}
           </section>
         ))}
+
+        {doneList.length > 0 && (
+          <div className="td-done-bar">
+            <button className="td-done-toggle" onClick={() => setShowDone(v => !v)}>
+              {showDone ? t('完了を隠す') : t('完了 {n}件を表示', { n: doneList.length })}
+            </button>
+            {showDone && (
+              <button className="td-done-clear" onClick={() => void clearDone()}>{t('完了したタスクを削除')}</button>
+            )}
+          </div>
+        )}
       </div>
       )}
 
@@ -363,23 +383,19 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
           flex-shrink: 0;
         }
-        .td-back {
-          width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
-          border: 1px solid var(--border); background: var(--accent);
-          display: flex; align-items: center; justify-content: center;
-          cursor: pointer; color: var(--foreground);
-        }
+        /* shared back-button look (same on every screen) */
+        .td-back { width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0; padding: 0; border: 1px solid var(--border); background: var(--accent); color: var(--foreground); display: flex; align-items: center; justify-content: center; cursor: pointer; }
         .td-back:active { opacity: .55; }
         .td-header-mid { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
         .td-title {
           font-size: 18px; font-weight: 800; letter-spacing: -.025em; line-height: 1.15;
-          background: linear-gradient(120deg, #34d399, #22d3ee);
+          background: var(--primary);
           -webkit-background-clip: text; background-clip: text; color: transparent;
         }
         .td-subtitle { font-size: .65rem; color: var(--fg-muted); font-weight: 500; }
         .td-badge {
           min-width: 24px; height: 24px; border-radius: 99px; flex-shrink: 0;
-          background: linear-gradient(135deg, #34d399, #22d3ee);
+          background: var(--primary);
           color: #fff; font-size: .7rem; font-weight: 800;
           display: flex; align-items: center; justify-content: center; padding: 0 7px;
         }
@@ -391,7 +407,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         }
         .td-progress-fill {
           height: 100%; border-radius: 99px;
-          background: linear-gradient(90deg, #34d399, #22d3ee);
+          background: var(--primary);
           transition: width .6s cubic-bezier(.34,1.1,.64,1);
         }
 
@@ -408,15 +424,15 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         }
         .td-vtab.on {
           border-color: transparent; color: #fff;
-          background: linear-gradient(135deg, #34d399, #22d3ee);
-          box-shadow: 0 2px 8px rgba(52,211,153,.32);
+          background: var(--primary);
+          box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 32%, transparent);
         }
 
         /* ── Date chip on list items ── */
         .td-date-chip {
           display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
-          font-size: .64rem; font-weight: 700; color: #0891b2;
-          background: rgba(34,211,238,.13); border-radius: 99px; padding: 2px 8px;
+          font-size: .64rem; font-weight: 700; color: var(--primary);
+          background: color-mix(in srgb, var(--primary) 13%, transparent); border-radius: 99px; padding: 2px 8px;
         }
 
         /* ── Calendar (予定表) ── */
@@ -453,12 +469,12 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           border: 1.5px solid transparent; background: var(--accent);
           transition: background .12s, border-color .12s;
         }
-        .td-wday.today { background: rgba(52,211,153,.22); border-color: rgba(52,211,153,.6); }
-        .td-wday.today .td-wday-num { color: #059669; }
+        .td-wday.today { background: color-mix(in srgb, var(--primary) 22%, transparent); border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
+        .td-wday.today .td-wday-num { color: var(--primary); }
         .td-wday.sel {
-          border-color: #34d399;
-          background: linear-gradient(135deg, rgba(52,211,153,.18), rgba(34,211,238,.18));
-          box-shadow: 0 0 0 2px rgba(52,211,153,.22);
+          border-color: var(--primary);
+          background: color-mix(in srgb, var(--primary) 14%, transparent);
+          box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
         }
         .td-wday-wd { font-size: .6rem; font-weight: 700; color: var(--fg-muted); }
         .td-wday-wd.sun { color: #f87171; }
@@ -466,7 +482,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         .td-wday-num { font-size: 1.02rem; font-weight: 800; color: var(--foreground); line-height: 1; }
         .td-wday-dot {
           min-width: 16px; height: 16px; border-radius: 99px; padding: 0 4px;
-          background: linear-gradient(135deg, #34d399, #22d3ee); color: #fff;
+          background: var(--primary); color: #fff;
           font-size: .6rem; font-weight: 800;
           display: flex; align-items: center; justify-content: center;
         }
@@ -474,6 +490,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         .td-wday-dot.ph { background: transparent; } /* keeps row height stable */
 
         .td-cal-day { margin-top: 20px; }
+        .td-cal-day .td-add-row { padding: 0 0 12px; }
         .td-cal-day-label {
           font-size: .8rem; font-weight: 800; color: var(--foreground);
           padding: 0 2px 8px;
@@ -507,12 +524,12 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           transition: border-color .15s;
         }
         .td-input::placeholder { color: var(--fg-faint); }
-        .td-input:focus { border-color: #34d399; }
+        .td-input:focus { border-color: var(--primary); }
         .td-add-btn {
           width: 42px; height: 42px; border-radius: 50%; border: none; flex-shrink: 0;
-          background: linear-gradient(135deg, #34d399, #22d3ee); color: #fff;
+          background: var(--primary); color: #fff;
           display: flex; align-items: center; justify-content: center;
-          cursor: pointer; box-shadow: 0 3px 10px rgba(52,211,153,.4);
+          cursor: pointer; box-shadow: 0 3px 10px color-mix(in srgb, var(--primary) 40%, transparent);
           transition: opacity .15s, transform .12s;
         }
         .td-add-btn:disabled { opacity: .28; cursor: default; box-shadow: none; }
@@ -523,6 +540,14 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           flex: 1; overflow-y: auto; padding: 2px 14px 96px;
           -webkit-overflow-scrolling: touch;
         }
+
+        /* ── Done ── */
+        .td-done-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px 0; }
+        .td-done-toggle, .td-done-clear {
+          border: none; background: none; padding: 8px 4px; font: inherit; font-size: .78rem; font-weight: 700; cursor: pointer;
+        }
+        .td-done-toggle { color: var(--fg-muted); }
+        .td-done-clear { color: #e53e3e; }
 
         /* ── Empty ── */
         .td-empty {
@@ -539,7 +564,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
           display: flex; align-items: center; gap: 6px; padding: 0 2px 8px;
         }
         .td-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-        .active-dot { background: linear-gradient(135deg, #34d399, #22d3ee); }
+        .active-dot { background: var(--primary); }
         .done-dot   { background: var(--fg-faint); }
         .td-label-text {
           font-size: .68rem; font-weight: 700; letter-spacing: .09em;
@@ -570,7 +595,7 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         .td-card {
           flex: 1; min-width: 0;
           display: flex; align-items: center; gap: 12px;
-          padding: 14px 10px 14px 14px;
+          padding: 12px 10px 12px 14px;
           background: var(--accent);
           cursor: default; -webkit-user-select: none; user-select: none;
           transition: opacity .25s;
@@ -591,9 +616,9 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
         }
         .td-check:active { transform: scale(.84); }
         .td-check.checked {
-          background: linear-gradient(135deg, #34d399, #22d3ee);
+          background: var(--primary);
           border-color: transparent;
-          box-shadow: 0 2px 10px rgba(52,211,153,.5);
+          box-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 50%, transparent);
         }
         .td-check.checked svg { color: #fff; }
 

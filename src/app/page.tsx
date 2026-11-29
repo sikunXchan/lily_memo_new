@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Sidebar from '@/components/Sidebar';
 import { initLiveSync, stopLiveSync } from '@/lib/liveSync';
+import { initNoteShare, joinShare, parseShareInput } from '@/lib/noteShare';
+import { translate } from '@/lib/i18n';
 import { applyAppLang } from '@/lib/appLang';
 
 // Heavy components are loaded only when their tab is opened so the
@@ -23,11 +25,10 @@ const FocusMode = dynamic(() => import('@/components/FocusMode'), { ssr: false }
 const MemoTreeScreen = dynamic(() => import('@/components/MemoTreeScreen'), { ssr: false });
 const TodoScreen = dynamic(() => import('@/components/TodoScreen'), { ssr: false });
 const TrophyRoom = dynamic(() => import('@/components/TrophyRoom'), { ssr: false });
-const PracticeScreen = dynamic(() => import('@/components/PracticeScreen'), { ssr: false });
 const NewsScreen = dynamic(() => import('@/components/NewsScreen'), { ssr: false });
 const AnnouncementModal = dynamic(() => import('@/components/AnnouncementModal'), { ssr: false });
 const InstallPrompt = dynamic(() => import('@/components/InstallPrompt'), { ssr: false });
-type TabType = 'memos' | 'pdf' | 'settings' | 'ai' | 'study' | 'todo' | 'practice' | 'news';
+type TabType = 'memos' | 'pdf' | 'settings' | 'ai' | 'study' | 'todo' | 'news';
 
 export default function Home() {
   const [activeNoteId, setActiveNoteId] = useState<number | undefined>();
@@ -44,7 +45,6 @@ export default function Home() {
   const [showTrophy, setShowTrophy] = useState(false);
   // 'bubbles' = BubbleHome, 'notes' = old HomeHero note list
   const [mobilePage, setMobilePage] = useState<'bubbles' | 'notes'>('bubbles');
-  const [practiceAIContext, setPracticeAIContext] = useState<string | null>(null);
 
   useEffect(() => {
     const checkLayout = () => {
@@ -86,6 +86,19 @@ export default function Home() {
     applyLiveSync();
     window.addEventListener('lily-settings-changed', applyLiveSync);
 
+    // Shared notes (lib/noteShare.ts): keep shared memos in step with the
+    // people they're shared with, and open ?share=<id> links.
+    initNoteShare();
+    const sharedId = parseShareInput(window.location.search);
+    if (sharedId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('share');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      void joinShare(sharedId)
+        .then(id => { setActiveTab('memos'); setActiveNoteId(id); })
+        .catch(() => alert(translate('共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。')));
+    }
+
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
@@ -121,7 +134,6 @@ export default function Home() {
   const openSettings = () => { setActiveTab('settings'); setActiveNoteId(undefined); };
   const openPDF = () => { setActiveTab('pdf'); setActiveNoteId(undefined); };
   const openAI = () => { setActiveTab('ai'); setActiveNoteId(undefined); };
-  const openAIWithContext = (ctx: string) => { setPracticeAIContext(ctx); setActiveTab('ai'); setActiveNoteId(undefined); };
   const goHome = () => {
     setActiveTab('memos');
     setActiveNoteId(undefined);
@@ -209,10 +221,6 @@ export default function Home() {
                 {isMobile && activeTab === 'todo' && (
                   <TodoScreen onGoBack={goHome} />
                 )}
-                {/* Practice / 演習 screen */}
-                {isMobile && activeTab === 'practice' && (
-                  <PracticeScreen onGoBack={goHome} onOpenAI={openAIWithContext} />
-                )}
                 {/* News / ニュース screen */}
                 {activeTab === 'news' && (
                   <NewsScreen onGoBack={goHome} onSwitchTab={(tab) => { setActiveTab(tab as TabType); setActiveNoteId(undefined); }} />
@@ -231,8 +239,6 @@ export default function Home() {
                     onOpenSettings={openSettings}
                     onSwitchTab={(tab) => { setActiveTab(tab as TabType); setActiveNoteId(undefined); }}
                     onNoteCreated={(id) => { setActiveNoteId(id); setActiveTab('memos'); }}
-                    initialContext={practiceAIContext ?? undefined}
-                    onContextConsumed={() => setPracticeAIContext(null)}
                   />
                 )}
                 {activeTab === 'study' && (
