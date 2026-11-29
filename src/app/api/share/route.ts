@@ -6,23 +6,11 @@
 //   lily:share:<id>:ts    … 最後に変わった時刻（変更確認はこれだけを MGET で読む）
 // 最後の更新から TTL_S たつと消える。
 
-import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { packForStore, unpackFromStore, redisConfig } from '@/lib/syncStore';
+import { packForStore, unpackFromStore, getRedis } from '@/lib/syncStore';
 import { overlayQaChecks } from '@/lib/qaSync';
 
-let _redis: Redis | null = null;
-function getRedis(): Redis {
-  if (!_redis) {
-    _redis = new Redis({
-      url: redisConfig().url,
-      token: redisConfig().token,
-      enableAutoPipelining: false,
-    });
-  }
-  return _redis;
-}
 
 const TTL_S = 90 * 24 * 3600;          // 90 days after the last change
 const MAX_CONTENT = 3 * 1024 * 1024;  // 3 MB of note HTML
@@ -59,7 +47,7 @@ export async function POST(req: NextRequest) {
   const incoming: SharedNote = { title: n.title.slice(0, 500), content: n.content, updatedAt: n.updatedAt, type: typeof n.type === 'string' ? n.type : 'text' };
 
   try {
-    const redis = getRedis();
+    const redis = await getRedis();
     const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
 
     let merged: SharedNote = incoming;
@@ -102,7 +90,7 @@ export async function GET(req: NextRequest) {
   const since = (sp.get('since') ?? '').split(',').map(Number);
   if (ids.length === 0) return NextResponse.json({ items: [], missing: [] });
 
-  const redis = getRedis();
+  const redis = await getRedis();
   let tss: (number | null)[];
   try { tss = await redis.mget<(number | null)[]>(...ids.map(tsKey)); } catch (e) { return storageError(e); }
   const items: { id: string; ts: number; note: SharedNote }[] = [];

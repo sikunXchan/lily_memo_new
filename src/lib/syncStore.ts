@@ -8,6 +8,7 @@
 // object) are still read transparently, so no migration is needed.
 
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { Redis } from '@upstash/redis';
 
 const PREFIX = 'gz1:';
 
@@ -40,28 +41,53 @@ export function unpackFromStore<T>(raw: unknown): T | null {
 }
 
 /**
- * Upstash の接続先。Vercel の Storage から繋いだ DB（KV_REST_API_*。接続時に
- * 接頭辞を変えると STORAGE_REST_API_* / STORAGE_KV_REST_API_* などになる）を優先し、
- * 無ければ手で入れた UPSTASH_REDIS_REST_* を使う。値の前後の空白・改行は落とす
- * （ダッシュボードに貼ったときの改行で URL が無効になり、同期が全部止まったことがある）。
+ * Upstash の接続先の候補。Vercel の Storage から繋いだ DB（KV_REST_API_*。接続時に
+ * 接頭辞を変えると KV_URL_KV_REST_API_* などになる）を先に、手で入れた
+ * UPSTASH_REDIS_REST_* を最後に。値の前後の空白・改行は落とす（ダッシュボードに
+ * 貼ったときの改行で URL が無効になり、同期が全部止まったことがある）。
  */
-export function redisConfig(): { url: string; token: string; source: string } {
+export function redisCandidates(): { url: string; token: string; source: string }[] {
   const e = process.env;
-  const pick = (urlKey: string) => {
-    const tokenKey = urlKey.replace(/_URL$/, '_TOKEN');
-    const url = (e[urlKey] ?? '').trim();
-    const token = (e[tokenKey] ?? '').trim();
-    return url && token ? { url, token, source: urlKey } : null;
-  };
-  const candidates = [
+  const names = [
     'KV_REST_API_URL',
-    // any other prefix chosen when connecting the store in Vercel
     ...Object.keys(e).filter(k => /_REST_API_URL$/.test(k) && k !== 'KV_REST_API_URL').sort(),
     'UPSTASH_REDIS_REST_URL',
   ];
-  for (const k of candidates) {
-    const hit = pick(k);
-    if (hit) return hit;
+  const out: { url: string; token: string; source: string }[] = [];
+  for (const urlKey of names) {
+    const url = (e[urlKey] ?? '').trim();
+    const token = (e[urlKey.replace(/_URL$/, '_TOKEN')] ?? '').trim();
+    if (url && token && !out.some(c => c.url === url)) out.push({ url, token, source: urlKey });
   }
-  return { url: '', token: '', source: 'none' };
+  return out;
+}
+
+/** Can this store take a write right now? null = yes, otherwise why not. */
+export async function probeStore(c: { url: string; token: string }): Promise<string | null> {
+  try {
+    const r = new Redis({ url: c.url, token: c.token, enableAutoPipelining: false });
+    await r.set('lily:probe', String(Date.now()), { ex: 600 });
+    return null;
+  } catch (err) {
+    return (err instanceof Error ? err.message : String(err)).slice(0, 300);
+  }
+}
+
+// The store the API routes use: the first candidate that accepts a write. A
+// store that hit its plan limit ("This database has reached current … plan
+// limits") rejects every write, so sync and sharing silently stopped; with a
+// second store connected the routes now move to it. Re-checked every 10 min.
+let chosen: { redis: Redis; source: string; at: number } | null = null;
+const RECHECK_MS = 10 * 60_000;
+
+export async function getRedis(): Promise<Redis> {
+  if (chosen && Date.now() - chosen.at < RECHECK_MS) return chosen.redis;
+  const cands = redisCandidates();
+  let pick = cands[0];
+  for (const c of cands) {
+    if ((await probeStore(c)) === null) { pick = c; break; }
+  }
+  const redis = new Redis({ url: pick?.url ?? '', token: pick?.token ?? '', enableAutoPipelining: false });
+  chosen = { redis, source: pick?.source ?? 'none', at: Date.now() };
+  return redis;
 }

@@ -150,11 +150,18 @@ export function initNoteShare() {
   const onWrite = (shareId?: string, deleted?: boolean) => {
     if (!applyingRemote && shareId && !deleted) schedulePush(shareId);
   };
-  db.notes.hook('creating', (_pk, obj) => { onWrite(obj.shareId, !!obj.deletedAt); });
+  // These hooks run inside every note write: they must never throw, or the
+  // write itself fails. (On iPhone the hook was once handed a non-object and
+  // `'shareId' in mods` threw — deleting a memo failed with that TypeError.)
+  db.notes.hook('creating', (_pk, obj) => {
+    try { onWrite(obj?.shareId, !!obj?.deletedAt); } catch { /* never block the write */ }
+  });
   db.notes.hook('updating', (mods, _pk, obj) => {
-    const m = mods as Partial<Note>;
-    const shareId = 'shareId' in m ? m.shareId : obj.shareId;
-    onWrite(shareId, !!(m.deletedAt ?? obj.deletedAt));
+    try {
+      const m = (mods && typeof mods === 'object' ? mods : {}) as Partial<Note>;
+      const shareId = Object.prototype.hasOwnProperty.call(m, 'shareId') ? m.shareId : obj?.shareId;
+      onWrite(shareId, !!(m.deletedAt ?? obj?.deletedAt));
+    } catch { /* never block the write */ }
     return undefined;
   });
   setInterval(() => { if (document.visibilityState === 'visible') void poll(); }, POLL_MS);

@@ -1,27 +1,8 @@
-import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { mergeSnapshots, snapshotsEqual, type SyncSnapshot } from '@/lib/syncMerge';
-import { packForStore, unpackFromStore, redisConfig } from '@/lib/syncStore';
+import { packForStore, unpackFromStore, getRedis } from '@/lib/syncStore';
 
-let _redis: Redis | null = null;
-function getRedis(): Redis {
-  if (!_redis) {
-    // Read + trim() the env vars instead of Redis.fromEnv(): a trailing newline
-    // or stray whitespace pasted into the dashboard makes fromEnv() reject the
-    // URL ("invalid URL ... Received: https://...\n") at construction time and
-    // silently kills ALL sync. trim() makes the client resilient to that.
-    // enableAutoPipelining: false — Upstash restricts the EVAL command on most
-    // plans; the default auto-pipeline mode batches commands via EVAL internally,
-    // which triggers NOPERM errors even when the token itself is read/write.
-    _redis = new Redis({
-      url: redisConfig().url,
-      token: redisConfig().token,
-      enableAutoPipelining: false,
-    });
-  }
-  return _redis;
-}
 const TTL_S    = 30 * 24 * 3600; // 30 days
 const MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 
@@ -60,7 +41,7 @@ export async function POST(req: NextRequest) {
   let base: SyncSnapshot = {};
   let baseTs = 0;
   try {
-    const stored = unpackFromStore<SyncSnapshot & { ts?: number }>(await getRedis().get(dataKey));
+    const stored = unpackFromStore<SyncSnapshot & { ts?: number }>(await (await getRedis()).get(dataKey));
     if (stored) {
       baseTs = Number(stored.ts) || 0;
       const { ts: _drop, ...rest } = stored; // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -77,15 +58,15 @@ export async function POST(req: NextRequest) {
   // Nothing new for the server → skip the (full-size) write entirely.
   if (baseTs && snapshotsEqual(merged, mergeSnapshots({}, base))) {
     // Refresh the TTL only (no data transfer) so an active key never expires.
-    await Promise.all([getRedis().expire(dataKey, TTL_S), getRedis().expire(tsKey, TTL_S)]);
+    await Promise.all([(await getRedis()).expire(dataKey, TTL_S), (await getRedis()).expire(tsKey, TTL_S)]);
     return NextResponse.json({ ok: true, ts: baseTs, upToDate });
   }
 
   const ts = Date.now();
   // Stored gzip-compressed (see syncStore.ts) to cut Upstash bandwidth.
   await Promise.all([
-    getRedis().set(dataKey, packForStore({ ...merged, ts }), { ex: TTL_S }),
-    getRedis().set(tsKey, ts,      { ex: TTL_S }),
+    (await getRedis()).set(dataKey, packForStore({ ...merged, ts }), { ex: TTL_S }),
+    (await getRedis()).set(tsKey, ts,      { ex: TTL_S }),
   ]);
 
   return NextResponse.json({ ok: true, ts, upToDate });
@@ -99,10 +80,10 @@ export async function GET(req: NextRequest) {
 
   if (!key) return NextResponse.json({ error: 'invalid key' }, { status: 400 });
 
-  const ts = await getRedis().get<number>(`lily:live:${key}:ts`);
+  const ts = await (await getRedis()).get<number>(`lily:live:${key}:ts`);
   if (!ts || ts <= since) return NextResponse.json({ changed: false });
 
-  const snapshot = unpackFromStore<SyncSnapshot>(await getRedis().get(`lily:live:${key}:data`));
+  const snapshot = unpackFromStore<SyncSnapshot>(await (await getRedis()).get(`lily:live:${key}:data`));
   if (!snapshot) return NextResponse.json({ changed: false });
 
   return NextResponse.json({ changed: true, ts, snapshot });

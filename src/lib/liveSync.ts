@@ -643,7 +643,7 @@ function installWriteHooks() {
   _hooksInstalled = true;
   // Must return undefined: a non-undefined return from a 'creating'/'updating'
   // hook is treated by Dexie as a primary-key / modifications override.
-  const onWrite = () => { schedulePush(); };
+  const onWrite = () => { try { schedulePush(); } catch { /* never block the write */ } };
   const tables = [
     db.notes, db.folders, db.studySessions, db.studyCategories, db.exams,
     db.scheduleDays, db.savedChats, db.todos, db.earnedBadges, db.problemSets,
