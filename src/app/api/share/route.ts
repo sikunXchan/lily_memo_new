@@ -16,7 +16,8 @@ let _redis: Redis | null = null;
 function getRedis(): Redis {
   if (!_redis) {
     _redis = new Redis({
-      ...redisConfig(),
+      url: redisConfig().url,
+      token: redisConfig().token,
       enableAutoPipelining: false,
     });
   }

@@ -40,13 +40,28 @@ export function unpackFromStore<T>(raw: unknown): T | null {
 }
 
 /**
- * Upstash の接続先。Vercel の Storage から繋いだ DB（KV_REST_API_*）を優先し、
+ * Upstash の接続先。Vercel の Storage から繋いだ DB（KV_REST_API_*。接続時に
+ * 接頭辞を変えると STORAGE_REST_API_* / STORAGE_KV_REST_API_* などになる）を優先し、
  * 無ければ手で入れた UPSTASH_REDIS_REST_* を使う。値の前後の空白・改行は落とす
  * （ダッシュボードに貼ったときの改行で URL が無効になり、同期が全部止まったことがある）。
  */
-export function redisConfig(): { url: string; token: string } {
+export function redisConfig(): { url: string; token: string; source: string } {
   const e = process.env;
-  const url = (e.KV_REST_API_URL || e.UPSTASH_REDIS_REST_URL || '').trim();
-  const token = (e.KV_REST_API_TOKEN || e.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  return { url, token };
+  const pick = (urlKey: string) => {
+    const tokenKey = urlKey.replace(/_URL$/, '_TOKEN');
+    const url = (e[urlKey] ?? '').trim();
+    const token = (e[tokenKey] ?? '').trim();
+    return url && token ? { url, token, source: urlKey } : null;
+  };
+  const candidates = [
+    'KV_REST_API_URL',
+    // any other prefix chosen when connecting the store in Vercel
+    ...Object.keys(e).filter(k => /_REST_API_URL$/.test(k) && k !== 'KV_REST_API_URL').sort(),
+    'UPSTASH_REDIS_REST_URL',
+  ];
+  for (const k of candidates) {
+    const hit = pick(k);
+    if (hit) return hit;
+  }
+  return { url: '', token: '', source: 'none' };
 }
