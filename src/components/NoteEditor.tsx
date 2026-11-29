@@ -42,6 +42,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { InMemoSearchExtension, searchPluginKey } from '@/lib/inMemoSearch';
+import { ZoomableTableView } from '@/lib/tableView';
 import { TableFormulaExtension, cellRefAt, canSortTable, insertTableFormula, sortTableByColumn, changeTableStructure, type SheetFn } from '@/lib/tableFormula';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '@/lib/memoColors';
 import { NoteLinkExtension } from '@/lib/noteLinkExtension';
@@ -240,7 +241,12 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       HandwritingExtension,
       MathInlineExtension,
       MathBlockExtension,
-      Table.configure({ resizable: false }),
+      // 表は横スクロールする枠の中に出し、ピンチで表だけを拡大縮小する（lib/tableView.ts）
+      Table.extend({
+        addNodeView() {
+          return ({ node }) => new ZoomableTableView(node, this.options.cellMinWidth);
+        },
+      }).configure({ resizable: false }),
       TableRow,
       TableHeader,
       TableCell,
@@ -500,6 +506,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         }
         return;
       }
+      // Deleted (here or on another device): a tombstone carries no body, so
+      // don't pull its empty content into the open editor.
+      if (rec.deletedAt) return;
       absorb(rec.content || '');
     });
     return () => {

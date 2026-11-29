@@ -272,6 +272,22 @@ body {
   width: 100%;
   margin: 1em 0;
 }
+/* 表の枠（lib/tableView.ts）。列が多い表は画面で切れずに横スクロールする。 */
+.ProseMirror .tableWrapper {
+  margin: 1em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.ProseMirror .tableWrapper table {
+  margin: 0;
+}
+/* 編集中は表の上に列記号（A, B, C…）が出るので、枠の中にその分の余白を取る */
+[data-edit-mode="true"] .ProseMirror .tableWrapper {
+  margin-top: 0;
+  padding-top: 1.1em;
+}
 .ProseMirror th,
 .ProseMirror td {
   border: 1px solid var(--border);

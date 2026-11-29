@@ -92,8 +92,14 @@ async function buildSnapshot(): Promise<LiveSnapshot> {
   // Enrich cross-table references with stable syncIds (see SyncNote above).
   const folderSyncById = new Map(folders.filter(f => f.id != null && f.syncId).map(f => [f.id!, f.syncId]));
   const catSyncById    = new Map(studyCategories.filter(c => c.id != null && c.syncId).map(c => [c.id!, c.syncId!]));
+  // A deleted memo goes out without its body: only the tombstone (deletedAt +
+  // updatedAt) matters to the other side. With the body, deleting an
+  // image-heavy memo pushed the snapshot over MAX_PUSH_BYTES, the trimmer then
+  // dropped the largest note — usually that very tombstone — and the deletion
+  // never reached the other devices (the memo "couldn't be deleted").
   const outNotes: SyncNote[] = notes.map(n => ({
     ...n,
+    ...(n.deletedAt ? { content: '' } : {}),
     folderSyncId: n.folderId != null ? folderSyncById.get(n.folderId) : undefined,
   }));
   const outFolders: SyncFolder[] = folders.map(f => ({
@@ -311,7 +317,8 @@ async function mergeSnapshot(remote: LiveSnapshot) {
           await db.notes.add({ ...rest, folderId, syncId: r.syncId || newSyncId() });
         } else if ((r.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
           // Remote wins, but keep any Q&A ✓ we toggled more recently here.
-          const content = overlayQaChecks(rest.content ?? '', local.content);
+          // A tombstone arrives without its body (see buildSnapshot): keep ours.
+          const content = r.deletedAt ? local.content : overlayQaChecks(rest.content ?? '', local.content);
           await db.notes.update(local.id!, { ...rest, content, folderId });
         } else {
           // Ours wins, but take any Q&A ✓ the other device toggled more recently.
