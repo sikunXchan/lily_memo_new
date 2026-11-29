@@ -40,6 +40,8 @@ Lily Memo は、メモ・AIアシスタント「Lily」・学習記録・演習/
 
 Lily がメモに書ける Markdown を TipTap 用 HTML に変換する。数式($…$/$$…$$)、文字色 `{red:…}`、マーカー `==…==` / `=={green}…==`、図の埋め込み `~~~mermaid` / `~~~chart` / `~~~geometry`（メモブロックの ``` と衝突するのでチルダフェンス）に対応。色は `src/lib/memoColors.ts` の共有パレットを使い、エディタのツールバー（NoteEditor のバブルメニュー/色シート）と完全に一致させる。
 
+表のセルは Excel のような式（`=SUM(B2:B4)`、`=B2*C2` など。列 A,B,C…／行は見出し行が 1）を書ける。計算は `src/lib/sheetFormula.ts`（純関数）、表示は `src/lib/tableFormula.ts` の Decoration で、**保存される HTML は式のまま**（カーソルが無いセルだけ結果を見せる）。書式バーの表の段から 計算（合計・平均…）と 昇順/降順 の並べ替えを使う。
+
 ## 学習レベルの段位 — `src/lib/level.ts`
 
 レベルは累計学習時間だけで決まる（`0.03 × (level-1)²` 時間）。トロフィーの段位は

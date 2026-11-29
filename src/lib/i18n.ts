@@ -1231,6 +1231,16 @@ const EN: Record<string, string> = {
   "日付": "Date",
   "日付を外す": "Remove date",
   "明日": "Tomorrow",
+  // 表の計算
+  "計算": "Calculate",
+  "平均": "Average",
+  "最大": "Max",
+  "最小": "Min",
+  "個数": "Count",
+  "昇順": "Ascending",
+  "降順": "Descending",
+  "今のセル": "Current cell",
+  "上（なければ左）に並んだ数を計算します。セルに =B2*C2 や =SUM(B2:B5) と書いても計算できます。列は A, B, C…、行は上から 1, 2, 3…": "Calculates the numbers above (or to the left). You can also type a formula such as =B2*C2 or =SUM(B2:B5) in a cell. Columns are A, B, C…, rows 1, 2, 3… from the top.",
 };
 
 export function translate(

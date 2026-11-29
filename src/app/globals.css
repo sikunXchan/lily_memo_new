@@ -286,3 +286,49 @@ body {
   background: rgba(128, 128, 255, 0.15);
 }
 
+/* 表の計算式（lib/tableFormula.ts の Decoration）。式は本文にそのまま残し、
+   カーソルが無いセルでは計算結果だけを見せる。 */
+.ProseMirror td,
+.ProseMirror th {
+  position: relative;
+}
+.ProseMirror .tf-show > * {
+  display: none;
+}
+.ProseMirror .tf-show::after {
+  content: attr(data-tf);
+  font-variant-numeric: tabular-nums;
+}
+.ProseMirror .tf-show.tf-err::after,
+.ProseMirror .tf-editing.tf-err::after {
+  color: #e53e3e;
+}
+.ProseMirror .tf-editing::after {
+  content: attr(data-tf-preview);
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font-size: 0.7em;
+  font-weight: 700;
+  color: var(--fg-muted);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.ProseMirror .tf-editing {
+  padding-bottom: 16px;
+}
+/* 編集中の表の列記号（A, B, C…） */
+.ProseMirror td[data-col]::before,
+.ProseMirror th[data-col]::before {
+  content: attr(data-col);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1.45em;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+

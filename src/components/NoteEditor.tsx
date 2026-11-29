@@ -28,6 +28,7 @@ import {
   Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   ArrowRightToLine, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart,
+  Sigma, ArrowUpNarrowWide, ArrowDownWideNarrow,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
@@ -40,6 +41,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { InMemoSearchExtension, searchPluginKey } from '@/lib/inMemoSearch';
+import { TableFormulaExtension, cellRefAt, canSortTable, insertTableFormula, sortTableByColumn, type SheetFn } from '@/lib/tableFormula';
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from '@/lib/memoColors';
 import { NoteLinkExtension } from '@/lib/noteLinkExtension';
 import { noteHtmlToText } from '@/lib/noteText';
@@ -155,6 +157,7 @@ export default function NoteEditor({ noteId, onClose, onSelectNote, embedded = f
   const [searchMatchCount, setSearchMatchCount] = useState(0);
   const [showInsertMenu, setShowInsertMenu] = useState(false);
   const [showColorMenu, setShowColorMenu] = useState(false);
+  const [showCalcMenu, setShowCalcMenu] = useState(false);
   const [showMdHelp, setShowMdHelp] = useState(false);
   const [showIllustSheet, setShowIllustSheet] = useState(false);
   const [showShare, setShowShare] = useState(false);
@@ -239,6 +242,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       TableRow,
       TableHeader,
       TableCell,
+      TableFormulaExtension,
       TaskList,
       CustomTaskItem.configure({ nested: true }),
       ResizableImageExtension,
@@ -287,6 +291,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       const item = e.isActive('taskItem') ? 'taskItem' : 'listItem';
       return {
         inTable: e.isActive('table'),
+        cellRef: cellRefAt(e.state)?.ref ?? '',
+        canSort: canSortTable(e.state),
         h2: e.isActive('heading', { level: 2 }),
         bold: e.isActive('bold'),
         bullet: e.isActive('bulletList'),
@@ -1054,9 +1060,26 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         <div className="format-bar" style={{ bottom: keyboardInset }} role="toolbar" aria-label={t('書式')}>
           {/* 表の中にカーソルがある間だけ、キーボードのすぐ上に表の操作を出す。
               onMouseDown の preventDefault でエディタのフォーカス（＝キーボード）を保つ。 */}
+          {ui?.inTable && showCalcMenu && (
+            <div className="tb-calc" role="menu" aria-label={t('計算')}>
+              <div className="tb-calc-row">
+                {([['SUM', '合計'], ['AVERAGE', '平均'], ['MAX', '最大'], ['MIN', '最小'], ['COUNT', '個数']] as [SheetFn, string][]).map(([fn, label]) => (
+                  <button key={fn} className="tb-calc-btn" onMouseDown={e => e.preventDefault()} onClick={() => { insertTableFormula(editor, fn); setShowCalcMenu(false); }}>
+                    <span>{t(label)}</span><small>{fn}</small>
+                  </button>
+                ))}
+              </div>
+              <p className="tb-calc-hint">{t('上（なければ左）に並んだ数を計算します。セルに =B2*C2 や =SUM(B2:B5) と書いても計算できます。列は A, B, C…、行は上から 1, 2, 3…')}</p>
+            </div>
+          )}
           {ui?.inTable && (
             <div className="format-bar-table" role="group" aria-label={t('表')}>
+              {ui.cellRef && <span className="tb-ref" aria-label={t('今のセル')}>{ui.cellRef}</span>}
               <button className="tb-btn tb-main" onMouseDown={e => e.preventDefault()} onClick={nextCell}><ArrowRightToLine size={17} /><span>{t('次のセル')}</span></button>
+              <button className={`tb-btn${showCalcMenu ? ' on' : ''}`} onMouseDown={e => e.preventDefault()} onClick={() => setShowCalcMenu(v => !v)} aria-expanded={showCalcMenu}><Sigma size={17} /><span>{t('計算')}</span></button>
+              <button className="tb-btn" disabled={!ui.canSort} onMouseDown={e => e.preventDefault()} onClick={() => sortTableByColumn(editor, 'asc')}><ArrowUpNarrowWide size={17} /><span>{t('昇順')}</span></button>
+              <button className="tb-btn" disabled={!ui.canSort} onMouseDown={e => e.preventDefault()} onClick={() => sortTableByColumn(editor, 'desc')}><ArrowDownWideNarrow size={17} /><span>{t('降順')}</span></button>
+              <span className="tb-sep" aria-hidden />
               <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}><BetweenHorizontalEnd size={17} /><span>{t('行を下に追加')}</span></button>
               <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}><BetweenVerticalEnd size={17} /><span>{t('列を右に追加')}</span></button>
               <button className="tb-btn" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}><BetweenHorizontalStart size={17} /><span>{t('行を上に追加')}</span></button>
@@ -1905,6 +1928,29 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           color: var(--primary);
         }
         .tb-danger { color: #e53e3e; }
+        .tb-btn.on { border-color: var(--primary); color: var(--primary); }
+        .tb-btn:disabled { opacity: .35; }
+        .tb-ref {
+          flex: none; min-width: 42px; height: 36px; padding: 0 8px; border-radius: 10px;
+          display: grid; place-items: center; font-size: .8rem; font-weight: 800;
+          font-variant-numeric: tabular-nums; color: var(--fg-muted);
+          background: var(--accent); border: 1px solid var(--border);
+        }
+        .tb-calc {
+          padding: 8px 6px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--border);
+        }
+        .tb-calc-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+        .tb-calc-row::-webkit-scrollbar { display: none; }
+        .tb-calc-btn {
+          flex: 1 0 auto; min-width: 58px; height: 46px; padding: 0 10px; border-radius: 10px;
+          border: 1px solid var(--border); background: var(--background); color: var(--foreground);
+          font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+          -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+        }
+        .tb-calc-btn span { font-size: .84rem; font-weight: 700; }
+        .tb-calc-btn small { font-size: .62rem; color: var(--fg-muted); letter-spacing: .02em; }
+        .tb-calc-btn:active { transform: scale(.95); }
+        .tb-calc-hint { margin: 8px 4px 2px; font-size: .72rem; line-height: 1.5; color: var(--fg-muted); }
         .tb-sep { flex: none; width: 1px; height: 22px; background: var(--border); }
         @media (max-width: 768px) {
           .format-bar {
