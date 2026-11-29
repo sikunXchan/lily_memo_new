@@ -9,15 +9,14 @@
 import { Redis } from '@upstash/redis';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { packForStore, unpackFromStore } from '@/lib/syncStore';
+import { packForStore, unpackFromStore, redisConfig } from '@/lib/syncStore';
 import { overlayQaChecks } from '@/lib/qaSync';
 
 let _redis: Redis | null = null;
 function getRedis(): Redis {
   if (!_redis) {
     _redis = new Redis({
-      url: (process.env.UPSTASH_REDIS_REST_URL ?? '').trim(),
-      token: (process.env.UPSTASH_REDIS_REST_TOKEN ?? '').trim(),
+      ...redisConfig(),
       enableAutoPipelining: false,
     });
   }

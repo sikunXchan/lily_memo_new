@@ -12,7 +12,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **手動バックアップ**: 設定画面の「バックアップをダウンロード」で JSON を書き出し、もう一方の端末で「復元ファイルをアップロード」して取り込む。
 - **ライブ同期**: コードを使った端末間同期（`src/lib/liveSync.ts`、`/api/sync/live`・`/api/sync/[code]`）。中継はするがサーバーにデータを溜め込むクラウド保存ではない。受信側のデータは送信側で上書きされる。
 
-これとは別に、**メモ単位の共有**（他人と1つのメモを一緒に編集する）がある — `src/lib/noteShare.ts`・`/api/share`。共有したメモには推測できない `shareId` が付き、その1件だけがサーバー（Upstash、`lily:share:<id>:data` / `:ts`）に置かれる。**最後の更新から90日で消える**。リンク `/?share=<id>` を知っている人は誰でも読み書きできる。競合は updatedAt の新しい方が勝ち、Q&A の ✓ は問題ごとにマージ（`qaSync`）。確認は共有中のメモの `:ts` だけを MGET し、変わったものだけ本体を読む。`shareId` はメモの項目なのでライブ同期で自分の他の端末にも伝わる（共有をやめると `''` にして伝える）。
+これとは別に、**メモ単位の共有**（他人と1つのメモを一緒に編集する）がある — `src/lib/noteShare.ts`・`/api/share`。共有したメモには推測できない `shareId` が付き、その1件だけがサーバー（Upstash。接続先は `syncStore.ts` の `redisConfig()` — Vercel の Storage で繋いだ `KV_REST_API_*` を優先し、無ければ `UPSTASH_REDIS_REST_*`。`lily:share:<id>:data` / `:ts`）に置かれる。**最後の更新から90日で消える**。リンク `/?share=<id>` を知っている人は誰でも読み書きできる。競合は updatedAt の新しい方が勝ち、Q&A の ✓ は問題ごとにマージ（`qaSync`）。確認は共有中のメモの `:ts` だけを MGET し、変わったものだけ本体を読む。`shareId` はメモの項目なのでライブ同期で自分の他の端末にも伝わる（共有をやめると `''` にして伝える）。
 
 IndexedDB のテーブルを新しく足したら、同期とバックアップに載せる場所が複数ある（例: ToDo のグループ `todoGroups`）: `liveSync.ts` の `LiveSnapshot`・`buildSnapshot`・`mergeSnapshot`・`installWriteHooks` の一覧・変更監視の `liveQuery`、サーバー側 `syncMerge.ts` の `mergeSnapshots`、`backup.ts` の `buildSyncJson` / `restoreSyncFromJson`。項目を「空にする」変更は `undefined` ではなく `''` で書く（ライブ同期は届いた項目だけを上書きするので、消えた項目は相手に伝わらない）。削除済みメモ（tombstone）は本文なしで送る（`buildSnapshot`）— 画像の多いメモを消すとスナップショットが上限を超え、削除そのものが送られなくなっていたため。受け取った側は自分の本文を残す。
 
@@ -28,6 +28,7 @@ Lily Memo は、メモ・AIアシスタント「Lily」・学習記録・演習/
 
 - **dev サーバーは必ず `npx next dev --webpack`**。`next dev` だけだと Turbopack になり、このプロジェクトの webpack 設定と競合して警告が出る（`package.json` の `build` も `next build --webpack`）。
 - 変更の検証は tsc(`npx tsc --noEmit`) → lint(`npm run lint`) → build(`npm run build`) の順。lint はリポジトリ全体で既存の警告が多数あるので、**自分の変更で新規のエラー/警告が増えていないか**を見る。
+- **古いビルドの自動更新** — `src/lib/appUpdate.ts`。画面ごとのコードは `next/dynamic` の別チャンクなので、ホーム画面のアプリを開いたままデプロイをまたぐと、未読込のチャンクがサーバーに無くボタンが無反応になる。ビルドID（`next.config.ts` の `LILY_BUILD_ID`、Vercel ではコミットSHA）を `/api/version` と比べ、アプリに戻ったとき/チャンク読み込み失敗時に読み込み直す（入力中は待つ・同じ理由での連続リロードはしない）。
 - UI 機能は実ブラウザで動作確認する。Playwright の Chromium は `/opt/pw-browsers/chromium` にプリインストール済み（`playwright-core` を作業用ディレクトリに入れて `chromium.launch({ executablePath, args:['--no-sandbox'] })`）。初回起動のスプラッシュは `sessionStorage['lily-splash-shown']='1'` で、ようこそモーダルは `button.am-close` で閉じる。モバイル幅(≤1024)はバブルホーム、デスクトップ幅は HomeHero にルーティングされる。
 
 ## AI（Lily）のプロンプト構成 — `src/lib/gemini.ts`

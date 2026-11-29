@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
+// One id per build, baked into both the client bundle and /api/version, so an
+// installed app that stayed open across a deploy can tell it is running an old
+// build (lib/appUpdate.ts). On Vercel this is the deployed commit.
+const BUILD_ID = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || `local-${Date.now()}`;
+
 const nextConfig: NextConfig = {
+  env: { LILY_BUILD_ID: BUILD_ID },
   transpilePackages: ['pdfjs-dist'],
   serverExternalPackages: ['@libsql/client'],
   webpack: (config, { webpack }) => {
