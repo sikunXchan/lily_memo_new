@@ -6,7 +6,8 @@ import { BubbleMenu } from '@tiptap/react/menus';
 import type { ChainedCommands } from '@tiptap/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { liveQuery } from 'dexie';
-import { collectQaChecks, makeQaKeyer, isNewerCheck } from '@/lib/qaSync';
+import { mergeBlocks, type JsonNode } from '@/lib/noteMerge';
+import { DOMParser as PMDOMParser } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { ResizableImageExtension, MarkdownTextStyle, MarkdownHighlight } from '@/lib/extensions';
@@ -166,6 +167,27 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   const isLoadingContentRef = useRef(true);
   const noteIdRef = useRef(noteId);
   noteIdRef.current = noteId;
+  // 本文の同期まわり。syncedContentRef は「DB にあるとこの端末が知っている本文」
+  // （読み込み・保存のたびに更新）で、他の端末の編集が届いたときの 3-way マージの
+  // 基準になる。absorbRemoteRef はそのマージ処理（下の useEffect で設定）。
+  const syncedContentRef = useRef('');
+  const absorbRemoteRef = useRef<(theirs: string) => void>(() => {});
+  const titleFocusedRef = useRef(false);
+  // 本文を保存する。DB の本文が、この端末が最後に知っている本文から変わっていたら
+  // （= 他の端末の編集が届いた直後）上書きせず、マージ処理に回す。
+  const persistContent = async (id: number, content: string) => {
+    let theirs: string | null = null;
+    await db.transaction('rw', db.notes, async () => {
+      const cur = await db.notes.get(id);
+      if (cur && cur.type !== 'handwriting' && cur.content !== syncedContentRef.current && cur.content !== content) {
+        theirs = cur.content;
+        return;
+      }
+      syncedContentRef.current = content;
+      await db.notes.update(id, { content, updatedAt: Date.now() });
+    });
+    if (theirs !== null && noteIdRef.current === id) absorbRemoteRef.current(theirs);
+  };
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const scrollerInnerRef = useRef<HTMLDivElement>(null);
@@ -230,18 +252,16 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       scrollMargin: 24,
       scrollThreshold: 24,
     },
-    onUpdate: ({ editor, transaction }) => {
-      // ✓ applied from a synced copy: the DB already has it — saving here would
-      // write this editor's (possibly older) body text over the synced one.
-      if (transaction.getMeta('fromSync')) return;
+    onUpdate: ({ editor }) => {
       if (noteIdRef.current && !isLoadingContentRef.current) {
         const currentNoteId = noteIdRef.current;
         const content = editor.getHTML();
         setIsSaving(true);
         if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
         saveTimeoutRef.current = setTimeout(async () => {
+          saveTimeoutRef.current = null;
           try {
-            await db.notes.update(currentNoteId, { content, updatedAt: Date.now() });
+            await persistContent(currentNoteId, content);
           } finally {
             setIsSaving(false);
           }
@@ -261,8 +281,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       if (!editor || !noteIdRef.current) return;
       const noteId = noteIdRef.current;
       setTimeout(() => {
-        const content = editor.getHTML();
-        db.notes.update(noteId, { content, updatedAt: Date.now() });
+        if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
+        void persistContent(noteId, editor.getHTML());
       }, 0);
     };
     window.addEventListener('qa-checkbox-toggled', handler);
@@ -279,10 +299,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     const saveNow = () => {
       const id = noteIdRef.current;
       if (!id) return;
-      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
       setIsSaving(true);
-      void db.notes.update(id, { content: editor.getHTML(), updatedAt: Date.now() })
-        .finally(() => setIsSaving(false));
+      void persistContent(id, editor.getHTML()).finally(() => setIsSaving(false));
     };
     const qaNodes = () => {
       const found: { pos: number; node: import('@tiptap/pm/model').Node }[] = [];
@@ -328,35 +347,93 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     };
   }, [editor]);
 
-  // 同期で届いた Q&A の ✓ を、開いているエディタにも反映する。
-  // エディタは開いた時点の本文を持ち続けるので、そのままだと他の端末で付けた ✓
-  // が見えず、次の保存で古い状態に戻してしまう。本文全体は差し替えず（入力中の
-  // カーソルを壊さないため）、QA ブロックの ✓ だけを「新しい方が勝つ」で重ねる。
+  // 他の端末の編集を、開いているエディタに取り込む。
+  // エディタは開いた時点の本文を持ち続けるので、以前は他の端末で書いた本文や ✓ が
+  // 見えず、次の保存で古い本文のまま上書きしていた。DB の本文が変わったら
+  // 「最後に同期した本文 / 画面の本文 / 届いた本文」で 3-way マージする
+  // （lib/noteMerge.ts）。この端末で何も書いていなければ届いた本文がそのまま入り、
+  // 入力中でも別のブロックの変更は両方残る。カーソル位置は保つ。
   useEffect(() => {
     if (!editor) return;
-    const sub = liveQuery(() => db.notes.get(noteId)).subscribe(rec => {
-      if (!rec?.content || editor.isDestroyed || isLoadingContentRef.current) return;
-      if (noteIdRef.current !== noteId || !rec.content.includes('data-pairs')) return;
-      const incoming = collectQaChecks(rec.content);
-      if (incoming.size === 0) return;
-      const key = makeQaKeyer();
-      const tr = editor.state.tr;
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'qa') return true;
-        const pairs = Array.isArray(node.attrs.pairs) ? node.attrs.pairs as { q?: string; checked?: boolean; checkedAt?: number }[] : [];
-        let changed = false;
-        const next = pairs.map(p => {
-          const o = incoming.get(key(p?.q));
-          if (!p || !isNewerCheck(o, p)) return p;
-          changed = true;
-          return { ...p, checked: o.checked, checkedAt: o.checkedAt };
-        });
-        if (changed) tr.setNodeMarkup(pos, undefined, { ...node.attrs, pairs: next });
-        return false;
+    const toBlocks = (html: string): JsonNode[] => {
+      const dom = new window.DOMParser().parseFromString(html || '', 'text/html');
+      return (PMDOMParser.fromSchema(editor.schema).parse(dom.body).toJSON().content ?? []) as JsonNode[];
+    };
+    const absorb = (theirsHtml: string) => {
+      const id = noteIdRef.current;
+      if (!id || editor.isDestroyed || isLoadingContentRef.current) return;
+      if (theirsHtml === syncedContentRef.current) return;     // our own save / nothing new
+      const mineHtml = editor.getHTML();
+      if (theirsHtml === mineHtml) { syncedContentRef.current = theirsHtml; return; }
+
+      let merged: JsonNode[];
+      let mineIndex: number[];
+      try {
+        ({ blocks: merged, mineIndex } = mergeBlocks(
+          toBlocks(syncedContentRef.current),
+          (editor.getJSON().content ?? []) as JsonNode[],
+          toBlocks(theirsHtml),
+        ));
+      } catch (e) {
+        console.error('note merge failed', e);
+        return;
+      }
+
+      // Where the caret is: top-level block + offset inside it.
+      const hadFocus = editor.isFocused;
+      const { from } = editor.state.selection;
+      let caretBlock = -1, caretInner = 0;
+      editor.state.doc.forEach((node, offset, index) => {
+        if (caretBlock < 0 && from >= offset && from <= offset + node.nodeSize) { caretBlock = index; caretInner = from - offset; }
       });
-      if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta('fromSync', true));
+
+      // The pending debounced save holds pre-merge text — the merged body
+      // (which includes it) is saved below instead.
+      if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
+      editor.chain()
+        .command(({ tr }) => { tr.setMeta('addToHistory', false); return true; })
+        .setContent({ type: 'doc', content: merged }, { emitUpdate: false })
+        .run();
+
+      if (hadFocus && caretBlock >= 0 && mineIndex[caretBlock] >= 0) {
+        let pos = -1;
+        editor.state.doc.forEach((node, offset, index) => {
+          if (index === mineIndex[caretBlock]) pos = offset + Math.min(caretInner, node.nodeSize - 1);
+        });
+        if (pos >= 0) { try { editor.commands.setTextSelection(pos); } catch { /* keep default */ } }
+      }
+
+      syncedContentRef.current = theirsHtml;
+      const mergedHtml = editor.getHTML();
+      if (mergedHtml !== theirsHtml) {
+        // Local edits were kept on top of theirs → save the combined body.
+        setIsSaving(true);
+        void persistContent(id, mergedHtml).finally(() => setIsSaving(false));
+      } else {
+        setIsSaving(false);
+      }
+    };
+    absorbRemoteRef.current = absorb;
+
+    const sub = liveQuery(() => db.notes.get(noteId)).subscribe(rec => {
+      if (!rec || noteIdRef.current !== noteId || isLoadingContentRef.current) return;
+      // Title / folder changed on another device (don't fight the title field while typing).
+      setNote(prev => {
+        if (!prev || prev.id !== rec.id) return prev;
+        const title = titleFocusedRef.current ? prev.title : rec.title;
+        if (title === prev.title && rec.folderId === prev.folderId) return prev;
+        return { ...prev, title, folderId: rec.folderId };
+      });
+      if (rec.type === 'handwriting') {
+        if (!saveTimeoutRef.current && rec.content !== syncedContentRef.current) {
+          syncedContentRef.current = rec.content;
+          setHwDoc(parseHandwriting(rec.content));
+        }
+        return;
+      }
+      absorb(rec.content || '');
     });
-    return () => sub.unsubscribe();
+    return () => { sub.unsubscribe(); absorbRemoteRef.current = () => {}; };
   }, [editor, noteId]);
 
   // 編集モード↔閲覧モード切替でエディタのeditableを制御
@@ -542,6 +619,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         if (cancelled) return;
         if (data && editor) {
           setNote(data);
+          syncedContentRef.current = data.content || '';
           if (data.type === 'handwriting') {
             setHwDoc(parseHandwriting(data.content));
             editor.commands.setContent('');
@@ -590,7 +668,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(async () => {
       try {
-        await db.notes.update(noteId, { content: serializeHandwriting(next), updatedAt: Date.now() });
+        const content = serializeHandwriting(next);
+        syncedContentRef.current = content;
+        await db.notes.update(noteId, { content, updatedAt: Date.now() });
       } finally {
         setIsSaving(false);
       }
@@ -699,7 +779,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         saveTimeoutRef.current = null;
         const content = editor.getHTML();
         try {
-          await db.notes.update(noteId, { content, updatedAt: Date.now() });
+          await persistContent(noteId, content);
         } catch (e) {
           console.error('Failed to save image:', e);
         }
@@ -1030,6 +1110,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
               className="content-title-input"
               value={note?.title || ''}
               onChange={(e) => updateTitle(e.target.value)}
+              onFocus={() => { titleFocusedRef.current = true; }}
+              onBlur={() => { titleFocusedRef.current = false; }}
               placeholder={t('タイトル...')}
               readOnly={!isEditMode}
               tabIndex={isEditMode ? 0 : -1}
