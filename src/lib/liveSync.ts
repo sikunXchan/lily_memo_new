@@ -1,6 +1,6 @@
 import { liveQuery, type Table } from 'dexie';
 import { db, newSyncId, ensureStudySyncIds } from './db';
-import type { Note, Folder, StudySession, StudyCategory, Exam, ScheduleDay, SavedChat, Todo, EarnedBadge, ProblemSet, Diary, LessonSession, DiagramSet } from './db';
+import type { Note, Folder, StudySession, StudyCategory, Exam, ScheduleDay, SavedChat, Todo, TodoGroup, EarnedBadge, ProblemSet, Diary, LessonSession, DiagramSet } from './db';
 import { getPlanSyncState, applyPlanSyncState, registerPlanSyncHook, type PlanSyncState } from './points';
 import { applyProfileSyncState, getProfileSyncState, registerProfileSyncHook, type ProfileSyncState } from './profileSync';
 import { overlayQaChecks } from './qaSync';
@@ -30,6 +30,7 @@ interface LiveSnapshot {
   scheduleDays:     ScheduleDay[];
   savedChats:       SavedChat[];
   todos:            Todo[];
+  todoGroups?:      TodoGroup[];
   earnedBadges:     EarnedBadge[];
   problemSets:      ProblemSet[];
   diaries:          Diary[];
@@ -72,7 +73,7 @@ function stripSavedChatForSync(chat: SavedChat): SavedChat {
 
 // ── Build local snapshot ─────────────────────────────────────────
 async function buildSnapshot(): Promise<LiveSnapshot> {
-  const [notes, folders, studySessions, studyCategories, exams, scheduleDays, savedChats, todos, earnedBadges, problemSets, diaries, lessonSessions, diagramSets] = await Promise.all([
+  const [notes, folders, studySessions, studyCategories, exams, scheduleDays, savedChats, todos, earnedBadges, problemSets, diaries, lessonSessions, diagramSets, todoGroups] = await Promise.all([
     db.notes.toArray(),
     db.folders.toArray(),
     db.studySessions.toArray(),
@@ -86,6 +87,7 @@ async function buildSnapshot(): Promise<LiveSnapshot> {
     db.diaries.toArray(),
     db.lessonSessions.toArray(),
     db.diagramSets.toArray(),
+    db.todoGroups.toArray(),
   ]);
   // Enrich cross-table references with stable syncIds (see SyncNote above).
   const folderSyncById = new Map(folders.filter(f => f.id != null && f.syncId).map(f => [f.id!, f.syncId]));
@@ -106,7 +108,7 @@ async function buildSnapshot(): Promise<LiveSnapshot> {
     notes: outNotes, folders: outFolders, studySessions: outSessions,
     studyCategories, exams, scheduleDays,
     savedChats: savedChats.map(stripSavedChatForSync),
-    todos, earnedBadges, problemSets, diaries, lessonSessions, diagramSets,
+    todos, todoGroups, earnedBadges, problemSets, diaries, lessonSessions, diagramSets,
     planState: getPlanSyncState(),
     profile: getProfileSyncState(),
     ts: Date.now(),
@@ -472,6 +474,23 @@ async function mergeSnapshot(remote: LiveSnapshot) {
     // timestamp and wins over an older "alive" copy on the other device.
     // The update path copies the WHOLE record (sans id) so calendar fields
     // (dueDate / startTime) — and anything added later — survive a merge.
+    // ── ToDo groups: syncId-based, newer updatedAt wins (tombstones included).
+    if (remote.todoGroups !== undefined) {
+      const localGroups = await db.todoGroups.toArray();
+      const groupMap = new Map(localGroups.map(g => [g.syncId, g]));
+      for (const r of remote.todoGroups) {
+        if (!r.syncId) continue;
+        const local = groupMap.get(r.syncId);
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { id: _id, ...rest } = r;
+        if (!local) {
+          if (!r.deletedAt) await db.todoGroups.add(rest as TodoGroup);
+        } else if ((r.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
+          await db.todoGroups.update(local.id!, rest);
+        }
+      }
+    }
+
     if (remote.todos !== undefined) {
       const localTodos = await db.todos.toArray(); // includes soft-deleted tombstones
       const todoMap = new Map(localTodos.map(t => [t.createdAt, t]));
@@ -621,7 +640,7 @@ function installWriteHooks() {
   const tables = [
     db.notes, db.folders, db.studySessions, db.studyCategories, db.exams,
     db.scheduleDays, db.savedChats, db.todos, db.earnedBadges, db.problemSets,
-    db.diaries, db.lessonSessions, db.diagramSets,
+    db.diaries, db.lessonSessions, db.diagramSets, db.todoGroups,
   ] as unknown as Table[];
   for (const table of tables) {
     table.hook('creating', onWrite);
@@ -668,6 +687,7 @@ export function initLiveSync(key: string) {
     db.lessonSessions.count(),
     db.diagramSets.orderBy('updatedAt').last().then(d => d?.updatedAt ?? 0),
     db.diagramSets.count(),
+    db.todoGroups.orderBy('updatedAt').last().then(g => g?.updatedAt ?? 0),
   ]));
   _dexieSub = obs.subscribe(() => schedulePush());
 

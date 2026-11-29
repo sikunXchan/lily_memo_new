@@ -1211,6 +1211,26 @@ const EN: Record<string, string> = {
   // 表の操作（NoteEditor の書式バー）
   "次のセル": "Next cell",
   "この表を削除しますか？": "Delete this table?",
+  // ToDo（グループ）
+  "「{name}」に追加...": "Add to “{name}”...",
+  "このグループだけ表示": "Show only this group",
+  "このグループにはまだタスクがありません": "No tasks in this group yet",
+  "その他の操作": "More actions",
+  "グループ": "Group",
+  "グループ「{name}」を削除しますか？中のタスクは「グループなし」に移ります。": "Delete the group “{name}”? Its tasks move to “No group”.",
+  "グループなし": "No group",
+  "グループの操作": "Group actions",
+  "グループを削除": "Delete group",
+  "グループを移動": "Move to group",
+  "グループ名": "Group name",
+  "タスクを編集": "Edit task",
+  "タスクを追加": "Add task",
+  "ピンを外す": "Unpin",
+  "上へ移動": "Move up",
+  "下へ移動": "Move down",
+  "日付": "Date",
+  "日付を外す": "Remove date",
+  "明日": "Tomorrow",
 };
 
 export function translate(

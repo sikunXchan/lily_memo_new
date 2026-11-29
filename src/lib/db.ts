@@ -148,6 +148,21 @@ export interface Todo {
   deletedAt?: number;  // tombstone for sync — UI filters these out
   dueDate?: string;    // 'YYYY-MM-DD' — optional scheduled date (予定表 calendar)
   startTime?: string;  // optional 'HH:MM' time-of-day for the scheduled date
+  // TodoGroup.syncId this task belongs to. '' (not undefined) = no group, so
+  // moving a task out of a group also reaches other devices via sync.
+  groupId?: string;
+}
+
+// ToDo のグループ（「学校」「買い物」など）。syncId で端末間を突き合わせ、
+// updatedAt が版クロック（削除も deletedAt + updatedAt の打刻で伝える）。
+export interface TodoGroup {
+  id?: number;
+  syncId: string;
+  name: string;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number;
 }
 
 // One diary entry per calendar day. `date` ('YYYY-MM-DD') is the natural key
@@ -309,6 +324,7 @@ export class LilyDatabase extends Dexie {
   studyCategories!: Table<StudyCategory>;
   studySessions!: Table<StudySession>;
   todos!: Table<Todo>;
+  todoGroups!: Table<TodoGroup>;
   albumPhotos!: Table<AlbumPhoto>;
   earnedBadges!: Table<EarnedBadge, string>;
   skills!: Table<Skill>;
@@ -484,6 +500,10 @@ export class LilyDatabase extends Dexie {
     this.version(27).stores({
       newsWordbook: '++id, syncId, word, mastered, createdAt, updatedAt, deletedAt',
       newsSaved: '++id, syncId, articleId, category, createdAt, updatedAt, deletedAt',
+    });
+    // v28: ToDo のグループ。
+    this.version(28).stores({
+      todoGroups: '++id, syncId, order, createdAt, updatedAt, deletedAt',
     });
   }
 }
