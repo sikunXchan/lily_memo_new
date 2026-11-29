@@ -299,9 +299,9 @@ export default function ImageAssetExtractor() {
 
       <style jsx>{`
         .iae-section {
-          background:var(--accent); border:1px solid var(--border);
-          border-radius:16px; padding:20px; display:flex;
-          flex-direction:column; gap:14px;
+          background:color-mix(in srgb, var(--accent) 45%, var(--background)); border:1px solid var(--border);
+          border-radius:14px; padding:14px; display:flex;
+          flex-direction:column; gap:12px;
         }
         .iae-header {
           display:flex; align-items:center; gap:8px;

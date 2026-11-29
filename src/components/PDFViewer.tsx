@@ -909,43 +909,37 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
   return (
     <div className={`pdf-home${embedded ? ' embedded' : ''}`}>
       <div className="pdf-home-inner">
-        {onSwitchTab && !embedded && (
-          <button className="pdf-home-back" onClick={() => onSwitchTab('memos')}>
-            <ArrowLeft size={18} /><span>{t('ホームに戻る')}</span>
-          </button>
-        )}
-        <div className="pdf-header">
-          <FileText size={32} className="pdf-header-icon" />
-          <h2>{t('PDF ビューア')}</h2>
-          <p className="pdf-desc">{t('試験問題などのPDFをページナビ・ズーム・タイマー付きで快適に閲覧できます')}</p>
+        <div className="pdf-top">
+          {onSwitchTab && !embedded && (
+            <button className="pdf-home-back" onClick={() => onSwitchTab('memos')} aria-label={t('ホームに戻る')}>
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <h2 className="pdf-title">PDF</h2>
         </div>
+
+        <button className="btn-upload" onClick={() => fileInputRef.current?.click()}>
+          <Upload size={18} />{t('PDFファイルを開く')}
+        </button>
+        <input ref={fileInputRef} type="file" accept="application/pdf" hidden onChange={handleFileUpload} />
 
         <form onSubmit={handleUrlSubmit} className="url-form">
-          <div className="url-input-row">
-            <LinkIcon size={16} className="url-icon" />
-            <input type="url" value={inputUrl} onChange={e => setInputUrl(e.target.value)}
-              placeholder={t('PDFのURLを入力...')} className="url-input" />
-          </div>
+          <LinkIcon size={16} className="url-icon" />
+          <input type="url" value={inputUrl} onChange={e => setInputUrl(e.target.value)}
+            placeholder={t('またはURLを入力')} className="url-input" />
           <button type="submit" className="btn-open" disabled={!inputUrl.trim()}>{t('開く')}</button>
         </form>
-
-        <div className="upload-section">
-          <button className="btn-upload" onClick={() => fileInputRef.current?.click()}>
-            <Upload size={18} />{t('ファイルを選択して開く')}
-          </button>
-          <input ref={fileInputRef} type="file" accept="application/pdf" hidden onChange={handleFileUpload} />
-        </div>
+        <p className="pdf-desc">{t('ページ送り・ズーム・タイマー付きで読めます。開いたページは sikun に解説してもらえます。')}</p>
 
         {/* Photo-to-PDF section */}
         <div className="photo-section">
           <div className="photo-section-header">
             <ImageIcon size={18} className="photo-icon" />
-            <span>{t('写真から1枚のPDFにする')}</span>
+            <span>{t('写真からPDFを作る')}</span>
+            <button className="btn-add-photos" onClick={() => photoInputRef.current?.click()}>
+              <Plus size={16} />{t('写真を追加')}
+            </button>
           </div>
-
-          <button className="btn-add-photos" onClick={() => photoInputRef.current?.click()}>
-            <Plus size={16} />{t('写真を追加')}
-          </button>
           <input ref={photoInputRef} type="file" accept="image/*" multiple hidden onChange={handlePhotoSelect} />
 
           {photoThumbs.length > 0 && (
@@ -985,7 +979,7 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
           overflow-y:auto; overflow-x:hidden;
           -webkit-overflow-scrolling:touch;
           background:var(--background);
-          padding:40px 16px calc(60px + env(safe-area-inset-bottom) + 16px);
+          padding:14px 16px calc(60px + env(safe-area-inset-bottom) + 16px);
         }
         /* When embedded inside the sketch side panel, the parent flex
            chain is unreliable (esp. on mobile Safari) and scroll silently
@@ -1003,59 +997,51 @@ export default function PDFViewer({ embedded = false, onSwitchTab }: PDFViewerPr
         .pdf-home-inner {
           width:100%; max-width:520px;
           margin:0 auto;
-          display:flex; flex-direction:column; gap:24px;
+          display:flex; flex-direction:column; gap:20px;
         }
+        .pdf-top { display:flex; align-items:center; gap:10px; }
         .pdf-home-back {
-          display:flex; align-items:center; gap:6px; align-self:flex-start;
-          background:var(--accent); border:1px solid var(--border);
-          border-radius:99px; padding:8px 16px; margin-top:4px;
-          font-size:0.85rem; font-weight:700; color:var(--foreground);
-          cursor:pointer; transition:background 0.15s;
+          width:38px; height:38px; flex-shrink:0; display:grid; place-items:center;
+          background:var(--accent); border:1px solid var(--border); border-radius:12px;
+          color:var(--foreground); cursor:pointer; padding:0;
         }
-        .pdf-home-back:hover, .pdf-home-back:active { background:color-mix(in srgb, var(--primary) 12%, transparent); color:var(--primary); }
-        .pdf-header { text-align:center; padding:24px 0 8px; }
-        .pdf-header-icon { color:var(--primary); margin-bottom:12px; }
-        .pdf-header h2 { font-size:1.6rem; color:var(--primary); margin-bottom:8px; }
-        .pdf-desc { font-size:0.85rem; color:#888; }
+        .pdf-title { margin:0; font-size:1.25rem; font-weight:800; color:var(--foreground); }
+        .pdf-desc { margin:-12px 2px 0; font-size:0.78rem; line-height:1.6; color:var(--fg-muted); }
+        .btn-upload {
+          display:flex; align-items:center; justify-content:center; gap:8px;
+          height:56px; width:100%;
+          background:var(--primary); border:none; color:var(--primary-foreground, #fff);
+          font-weight:700; font-size:1rem; border-radius:14px; cursor:pointer;
+        }
+        .btn-upload:active { transform:scale(0.98); }
         .url-form {
-          display:flex; flex-direction:column; gap:10px;
-          background:var(--accent); border:1px solid var(--border);
-          border-radius:16px; padding:20px;
-        }
-        .url-input-row {
           display:flex; align-items:center; gap:8px;
-          background:var(--background); border:1px solid var(--border);
-          border-radius:10px; padding:10px 12px;
+          background:var(--background); border:1.5px solid var(--border);
+          border-radius:14px; padding:6px 6px 6px 14px;
         }
-        .url-icon { color:#999; flex-shrink:0; }
+        .url-form:focus-within { border-color:var(--primary); }
+        .url-icon { color:var(--fg-muted); flex-shrink:0; }
         .url-input {
-          flex:1; border:none; background:transparent;
-          font-size:0.95rem; color:var(--foreground); outline:none; min-width:0;
+          flex:1; border:none; background:transparent; padding:8px 0;
+          font-size:0.92rem; color:var(--foreground); outline:none; min-width:0;
         }
         .btn-open {
-          padding:12px; background:var(--primary); color:white;
-          font-weight:700; border-radius:10px; border:none; cursor:pointer;
-          font-size:0.95rem; transition:opacity 0.2s;
+          height:40px; padding:0 16px; background:transparent; color:var(--primary);
+          border:1.5px solid color-mix(in srgb, var(--primary) 40%, transparent);
+          font-weight:700; border-radius:10px; cursor:pointer; font-size:0.88rem;
         }
-        .btn-open:disabled { opacity:0.5; cursor:default; }
-        .upload-section { display:flex; justify-content:center; }
-        .btn-upload {
-          display:flex; align-items:center; gap:8px; padding:12px 24px;
-          background:transparent; border:2px solid var(--primary);
-          color:var(--primary); font-weight:600; border-radius:12px;
-          cursor:pointer; font-size:0.9rem; transition:background 0.2s;
-        }
-        .btn-upload:hover { background:var(--accent); }
+        .btn-open:disabled { opacity:0.45; cursor:default; }
         /* Photo section */
         .photo-section {
-          background:var(--accent); border:1px solid var(--border);
-          border-radius:16px; padding:20px; display:flex;
-          flex-direction:column; gap:14px;
+          background:color-mix(in srgb, var(--accent) 45%, var(--background)); border:1px solid var(--border);
+          border-radius:14px; padding:14px; display:flex;
+          flex-direction:column; gap:12px;
         }
         .photo-section-header {
           display:flex; align-items:center; gap:8px;
-          font-size:0.95rem; font-weight:700; color:var(--foreground);
+          font-size:0.9rem; font-weight:700; color:var(--foreground);
         }
+        .photo-section-header > span { flex:1; }
         .photo-icon { color:var(--primary); }
         .btn-add-photos {
           display:flex; align-items:center; gap:6px;
