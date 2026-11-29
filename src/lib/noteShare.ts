@@ -73,22 +73,26 @@ async function fetchShared(ids: string[], since: number[]): Promise<{ items: { i
 let applyingRemote = false;
 
 async function applyRemote(shareId: string, remote: SharedNote, ts: number) {
-  const locals = await db.notes.filter(n => n.shareId === shareId && !n.deletedAt).toArray();
   applyingRemote = true;
   try {
-    for (const local of locals) {
-      if (remote.updatedAt > (local.updatedAt ?? 0)) {
-        // Theirs is newer — take it, keeping any ✓ toggled here more recently.
-        await db.notes.update(local.id!, {
-          title: remote.title,
-          content: overlayQaChecks(remote.content, local.content),
-          updatedAt: remote.updatedAt,
-        });
-      } else {
-        const content = overlayQaChecks(local.content ?? '', remote.content);
-        if (content !== local.content) await db.notes.update(local.id!, { content });
+    // One transaction: an editor save landing between the read and the write
+    // must not be overwritten with the version read a moment earlier.
+    await db.transaction('rw', db.notes, async () => {
+      const locals = await db.notes.filter(n => n.shareId === shareId && !n.deletedAt).toArray();
+      for (const local of locals) {
+        if (remote.updatedAt > (local.updatedAt ?? 0)) {
+          // Theirs is newer — take it, keeping any ✓ toggled here more recently.
+          await db.notes.update(local.id!, {
+            title: remote.title,
+            content: overlayQaChecks(remote.content, local.content),
+            updatedAt: remote.updatedAt,
+          });
+        } else {
+          const content = overlayQaChecks(local.content ?? '', remote.content);
+          if (content !== local.content) await db.notes.update(local.id!, { content });
+        }
       }
-    }
+    });
   } finally {
     applyingRemote = false;
   }

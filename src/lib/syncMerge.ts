@@ -27,6 +27,7 @@ export interface SyncSnapshot {
   scheduleDays?: Rec[];
   savedChats?: Rec[];
   todos?: Rec[];
+  todoGroups?: Rec[];
   earnedBadges?: Rec[];
   problemSets?: Rec[];
   diaries?: Rec[];
@@ -191,6 +192,7 @@ export function mergeSnapshots(base: SyncSnapshot, incoming: SyncSnapshot): Sync
       r => (r.createdAt != null ? String(r.createdAt) : null),
       r => num(r.updatedAt) || num(r.createdAt),
     ),
+    todoGroups: mergeLWW(b.todoGroups ?? [], i.todoGroups ?? [], r => str(r.syncId), r => num(r.updatedAt)),
     savedChats: mergeLWW(
       b.savedChats ?? [], i.savedChats ?? [],
       r => (r.createdAt != null ? String(r.createdAt) : null),

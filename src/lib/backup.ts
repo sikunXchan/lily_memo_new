@@ -1,5 +1,5 @@
 import { applyProfileSyncState, getProfileSyncState, type ProfileSyncState } from './profileSync';
-import { db, type Folder, type Note, type SavedChat, type StudyCategory, type StudySession, type Todo, type EarnedBadge, type Diary, type LessonSession, type DiagramSet, newSyncId } from './db';
+import { db, type Folder, type Note, type SavedChat, type StudyCategory, type StudySession, type Todo, type TodoGroup, type EarnedBadge, type Diary, type LessonSession, type DiagramSet, newSyncId } from './db';
 
 function extractImages(content: string): { content: string; images: Record<string, string> } {
   const images: Record<string, string> = {};
@@ -44,6 +44,7 @@ export interface BackupPayload {
 
 export interface SyncPayload extends BackupPayload {
   todos?: Todo[];
+  todoGroups?: TodoGroup[];
   earnedBadges?: EarnedBadge[];
 }
 
@@ -51,8 +52,9 @@ export async function buildSyncJson(): Promise<string> {
   // base already carries folders/notes/savedChats + study history (see buildBackupJson).
   const base = JSON.parse(await buildBackupJson()) as BackupPayload;
   const todos = await db.todos.toArray();
+  const todoGroups = await db.todoGroups.toArray();
   const earnedBadges = await db.earnedBadges.toArray();
-  const payload: SyncPayload = { ...base, todos, earnedBadges };
+  const payload: SyncPayload = { ...base, todos, todoGroups, earnedBadges };
   return JSON.stringify(payload);
 }
 
@@ -63,10 +65,18 @@ export async function restoreSyncFromJson(jsonText: string): Promise<void> {
   const data = JSON.parse(jsonText) as Partial<SyncPayload>;
 
   // Restore study data + todos (full replace)
-  await db.transaction('rw', db.studyCategories, db.studySessions, db.todos, async () => {
+  await db.transaction('rw', [db.studyCategories, db.studySessions, db.todos, db.todoGroups], async () => {
     await db.studyCategories.clear();
     await db.studySessions.clear();
     await db.todos.clear();
+    await db.todoGroups.clear();
+    if (data.todoGroups?.length) {
+      for (const g of data.todoGroups) {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { id: _id, ...rest } = g;
+        await db.todoGroups.add(rest as TodoGroup);
+      }
+    }
     if (data.studyCategories?.length) {
       for (const c of data.studyCategories) {
         // eslint-disable-next-line @typescript-eslint/no-unused-vars

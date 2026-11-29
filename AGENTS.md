@@ -14,6 +14,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 これとは別に、**メモ単位の共有**（他人と1つのメモを一緒に編集する）がある — `src/lib/noteShare.ts`・`/api/share`。共有したメモには推測できない `shareId` が付き、その1件だけがサーバー（Upstash、`lily:share:<id>:data` / `:ts`）に置かれる。**最後の更新から90日で消える**。リンク `/?share=<id>` を知っている人は誰でも読み書きできる。競合は updatedAt の新しい方が勝ち、Q&A の ✓ は問題ごとにマージ（`qaSync`）。確認は共有中のメモの `:ts` だけを MGET し、変わったものだけ本体を読む。`shareId` はメモの項目なのでライブ同期で自分の他の端末にも伝わる（共有をやめると `''` にして伝える）。
 
+IndexedDB のテーブルを新しく足したら、同期とバックアップに載せる場所が複数ある（例: ToDo のグループ `todoGroups`）: `liveSync.ts` の `LiveSnapshot`・`buildSnapshot`・`mergeSnapshot`・`installWriteHooks` の一覧・変更監視の `liveQuery`、サーバー側 `syncMerge.ts` の `mergeSnapshots`、`backup.ts` の `buildSyncJson` / `restoreSyncFromJson`。項目を「空にする」変更は `undefined` ではなく `''` で書く（ライブ同期は届いた項目だけを上書きするので、消えた項目は相手に伝わらない）。
+
 IndexedDB ではなく localStorage に居るものは、この2経路に自動では乗らない。乗せたいものは明示的にスナップショットへ畳み込む必要がある。今そうしているのは2つ:
 - **プラン・当日のトークン消費** — `src/lib/points.ts` の `getPlanSyncState()` / `applyPlanSyncState()`。
 - **ユーザーの名前・所持スキン・装備スキン** — `src/lib/profileSync.ts` の `getProfileSyncState()` / `applyProfileSyncState()`。所持スキンは**必ず和集合**（ガチャの当たりを同期で失わせない）、名前と装備スキンは打刻（`lily_user_name_at` / `lily-character-skin-at`）の新しいほうが勝つ。書き換え側は `lily-username-changed` / `lily-skins-changed` を投げるだけにして、`profileSync` がそれを拾う — 直接 import し合うと循環参照になる。
@@ -37,6 +39,8 @@ Lily Memo は、メモ・AIアシスタント「Lily」・学習記録・演習/
 ## メモのリッチ表現 — `src/lib/markdownToTiptap.ts`
 
 Lily がメモに書ける Markdown を TipTap 用 HTML に変換する。数式($…$/$$…$$)、文字色 `{red:…}`、マーカー `==…==` / `=={green}…==`、図の埋め込み `~~~mermaid` / `~~~chart` / `~~~geometry`（メモブロックの ``` と衝突するのでチルダフェンス）に対応。色は `src/lib/memoColors.ts` の共有パレットを使い、エディタのツールバー（NoteEditor のバブルメニュー/色シート）と完全に一致させる。
+
+表のセルは Excel のような式（`=SUM(B2:B4)`、`=B2*C2` など。列 A,B,C…／行は見出し行が 1）を書ける。計算は `src/lib/sheetFormula.ts`（純関数）、表示は `src/lib/tableFormula.ts` の Decoration で、**保存される HTML は式のまま**（カーソルが無いセルだけ結果を見せる）。書式バーの表の段から 計算（合計・平均…）と 昇順/降順 の並べ替えを使う。行・列の追加/削除は `changeTableStructure()` を通すこと（Excel と同じく式の参照をずらし、合計行のすぐ上に足した行は範囲に含める）。
 
 ## 学習レベルの段位 — `src/lib/level.ts`
 

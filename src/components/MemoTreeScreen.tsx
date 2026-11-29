@@ -4,8 +4,9 @@ import { useState, useCallback, useRef, useMemo } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin, Link2, Users,
+  MoreHorizontal, Trash2,
 } from 'lucide-react';
-import { db, newSyncId } from '@/lib/db';
+import { db, newSyncId, softDeleteNote } from '@/lib/db';
 import type { Folder as FolderType, Note } from '@/lib/db';
 import { useT, translate } from '@/lib/i18n';
 import { getAppLang } from '@/lib/appLang';
@@ -116,12 +117,21 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
     await db.notes.update(n.id, { pinned: !n.pinned, updatedAt: Date.now() });
   }, []);
 
+  const [rowMenu, setRowMenu] = useState<{ id: number; up: boolean } | null>(null);
+  const deleteNote = async (n: Note) => {
+    if (n.id == null) return;
+    if (!confirm(t('「{title}」を削除しますか？', { title: n.title || t('無題のメモ') }))) return;
+    await softDeleteNote(n.id);
+  };
+
   const renderRow = (n: Note, inFolder?: boolean) => {
     const pv = preview(n.content);
+    const open = rowMenu?.id === n.id;
     return (
-      <div key={`${inFolder ? 'f' : n.pinned ? 'p' : 'l'}${n.id}`} className={`mt-row${inFolder ? ' in-folder' : ''}`}>
+      <div key={`${inFolder ? 'f' : n.pinned ? 'p' : 'l'}${n.id}`} className={`mt-row${inFolder ? ' in-folder' : ''}${open ? ' menu-open' : ''}`}>
         <button className="mt-row-main" onClick={() => onSelectNote(n.id!)}>
           <span className="mt-row-top">
+            {n.pinned && <span className="mt-pinmark" aria-label={t('ピン留め')}><Pin size={11} fill="currentColor" /></span>}
             <span className="mt-note-title">{n.title || t('無題のメモ')}</span>
             {n.shareId && <span className="mt-shared" title={t('共有中')} aria-label={t('共有中')}><Users size={12} /></span>}
             <span className="mt-date">{shortDate(sort === 'created' ? n.createdAt : n.updatedAt)}</span>
@@ -131,14 +141,27 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
             : pv && <span className="mt-preview">{pv}</span>}
         </button>
         <button
-          className={`mt-pin${n.pinned ? ' on' : ''}`}
-          onClick={() => void togglePin(n)}
-          aria-pressed={!!n.pinned}
-          aria-label={n.pinned ? t('ピン留めを外す') : t('ピン留め')}
-          title={n.pinned ? t('ピン留めを外す') : t('ピン留め')}
+          className={`mt-more${open ? ' on' : ''}`}
+          onClick={e => {
+            if (open) { setRowMenu(null); return; }
+            const r = e.currentTarget.getBoundingClientRect();
+            setRowMenu({ id: n.id!, up: r.bottom > window.innerHeight - 160 });
+          }}
+          aria-label={t('その他の操作')}
+          aria-expanded={open}
         >
-          <Pin size={15} fill={n.pinned ? 'currentColor' : 'none'} />
+          <MoreHorizontal size={18} />
         </button>
+        {open && (
+          <div className={`mt-menu${rowMenu!.up ? ' up' : ''}`} role="menu">
+            <button className="mt-mi" onClick={() => { setRowMenu(null); void togglePin(n); }}>
+              <Pin size={16} />{n.pinned ? t('ピン留めを外す') : t('ピン留め')}
+            </button>
+            <button className="mt-mi danger" onClick={() => { setRowMenu(null); void deleteNote(n); }}>
+              <Trash2 size={16} />{t('削除')}
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -533,6 +556,7 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           cursor: pointer; font-family: inherit;
         }
       `}</style>
+      {rowMenu && <div className="mt-menu-backdrop" onClick={() => setRowMenu(null)} />}
       {/* rows are built by renderRow(), outside styled-jsx's scoping */}
       <style jsx global>{`
         .mt-row {
@@ -565,13 +589,31 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
           font-size: .78rem; color: #8a7d80; line-height: 1.45;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
-        .mt-pin {
+        .mt-row { position: relative; }
+        .mt-row.menu-open { z-index: 30; }
+        .mt-pinmark { flex-shrink: 0; align-self: center; display: inline-grid; color: #ff8da1; }
+        .mt-more {
           width: 44px; flex-shrink: 0;
           display: grid; place-items: center;
           background: none; border: none; border-radius: 13px;
-          color: #d6c9cd; cursor: pointer;
+          color: #9a8d90; cursor: pointer;
         }
-        .mt-pin.on { color: #ff8da1; }
+        .mt-more.on, .mt-more:active { background: rgba(255,182,193,.14); }
+        .mt-menu-backdrop { position: fixed; inset: 0; z-index: 20; }
+        .mt-menu {
+          position: absolute; right: 4px; top: calc(100% - 6px); z-index: 31;
+          min-width: 180px; padding: 6px; border-radius: 14px;
+          background: var(--background, #fffdf6); border: 1px solid var(--border, rgba(0,0,0,.08));
+          box-shadow: 0 8px 28px rgba(0,0,0,.14);
+        }
+        .mt-menu.up { top: auto; bottom: calc(100% - 6px); }
+        .mt-mi {
+          width: 100%; display: flex; align-items: center; gap: 10px;
+          height: 42px; padding: 0 10px; border: none; background: none; border-radius: 9px;
+          color: var(--foreground, #3d3438); font: inherit; font-size: .88rem; text-align: left; cursor: pointer;
+        }
+        .mt-mi:active { background: rgba(255,182,193,.14); }
+        .mt-mi.danger { color: #e53e3e; }
       `}</style>
     </div>
   );
