@@ -1006,8 +1006,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                 ><Users size={18} /></button>
               )}
               <button className="btn-tool" onClick={() => setShowFolderPicker(true)} title={t('フォルダ移動')}><FolderInput size={18} /></button>
-              <button className="btn-tool btn-tool-delete" onClick={deleteNote} title={t('削除')}><Trash2 size={18} /></button>
             </>}
+            {/* 削除は編集中も出す（以前は閲覧モードだけで、編集中に消せなかった） */}
+            <button className="btn-tool btn-tool-delete" onClick={deleteNote} title={t('削除')} aria-label={t('削除')}><Trash2 size={18} /></button>
 
             <div className="header-divider" />
 
@@ -1620,6 +1621,13 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           text-transform: uppercase;
           flex-shrink: 0;
         }
+        /* 幅の狭いスマホでも右端の編集ボタンまで収める */
+        @media (max-width: 400px) {
+          .status-badge { padding: 4px; }
+          .status-badge span { display: none; }
+          .btn-tool { width: 40px; }
+          .header-main-scroll { gap: 2px; }
+        }
 
         /* ===== Content Layout Fix ===== */
         .editor-content-wrapper {
@@ -1966,6 +1974,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           }
           .format-bar-scroll { justify-content: space-between; }
           .fb-btn { width: 40px; }
+        }
+        @media (max-width: 380px) {
+          .fb-btn { width: 37px; }
         }
         .editor-container[data-edit-mode="true"] .editor-scroller { padding-bottom: 96px; }
         .editor-container[data-edit-mode="true"][data-in-table="true"] .editor-scroller { padding-bottom: 150px; }
