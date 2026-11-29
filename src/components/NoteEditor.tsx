@@ -17,7 +17,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { Color } from '@tiptap/extension-color';
 import { common, createLowlight } from 'lowlight';
-import { useEffect, useState, useRef, useCallback, Component, type ErrorInfo, type ReactNode } from 'react';
+import { useEffect, useState, useRef, useCallback, Component, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING } from '@/lib/db';
 import { confirmAndDeleteNote } from '@/lib/noteDelete';
 import {
@@ -981,7 +981,13 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   const isHandwriting = note?.type === 'handwriting';
 
   return (
-    <div className={`editor-container${embedded ? ' embedded' : ''}`} data-edit-mode={isEditMode} data-in-table={!!ui?.inTable}>
+    <div
+      className={`editor-container${embedded ? ' embedded' : ''}`}
+      data-edit-mode={isEditMode}
+      data-in-table={!!ui?.inTable}
+      data-handwriting={isHandwriting}
+      style={{ '--kb-inset': `${keyboardInset}px` } as CSSProperties}
+    >
       <header className="editor-header" ref={headerRef}>
         <div className="header-bar">
           {/* 左固定: 戻る + 保存状態 */}
@@ -1675,6 +1681,9 @@ const searchInputRef = useRef<HTMLInputElement>(null);
 
         .editor-scroller {
           min-height: 100%;
+          /* 縦並び flex の子なので、既定の flex-shrink:1 だと画面の高さまで縮み、本文が
+             はみ出して下の padding が本文の後ろに来なくなる（＝最後の行が画面の一番下に貼りつく） */
+          flex-shrink: 0;
           padding: 80px 40px 120px; 
           display: flex;
           flex-direction: column;
@@ -2028,8 +2037,12 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         @media (max-width: 380px) {
           .fb-btn { width: 37px; }
         }
-        .editor-container[data-edit-mode="true"] .editor-scroller { padding-bottom: 96px; }
-        .editor-container[data-edit-mode="true"][data-in-table="true"] .editor-scroller { padding-bottom: 150px; }
+        /* 本文の下に余白を取り、最後の行も画面の中ほどまでスクロールで持ち上げられるようにする。
+           編集中はキーボード（--kb-inset）と書式バーに隠れる分も足す — iOS ではキーボードが
+           出てもスクロール領域は縮まないので、足さないと最後の数行がキーボードの裏に残る。 */
+        .editor-container:not([data-handwriting="true"]) .editor-scroller { padding-bottom: 40vh; }
+        .editor-container[data-edit-mode="true"]:not([data-handwriting="true"]) .editor-scroller { padding-bottom: calc(var(--kb-inset, 0px) + 96px + 30vh); }
+        .editor-container[data-edit-mode="true"][data-in-table="true"]:not([data-handwriting="true"]) .editor-scroller { padding-bottom: calc(var(--kb-inset, 0px) + 150px + 30vh); }
 
         /* ===== Bullet / numbered lists =====
            globals.css zeroes padding on *, which pushed the markers off the
