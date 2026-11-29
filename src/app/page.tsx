@@ -28,6 +28,7 @@ const TrophyRoom = dynamic(() => import('@/components/TrophyRoom'), { ssr: false
 const NewsScreen = dynamic(() => import('@/components/NewsScreen'), { ssr: false });
 const AnnouncementModal = dynamic(() => import('@/components/AnnouncementModal'), { ssr: false });
 const InstallPrompt = dynamic(() => import('@/components/InstallPrompt'), { ssr: false });
+const UndoToast = dynamic(() => import('@/components/UndoToast'), { ssr: false });
 type TabType = 'memos' | 'pdf' | 'settings' | 'ai' | 'study' | 'todo' | 'news';
 
 export default function Home() {
@@ -270,6 +271,9 @@ export default function Home() {
       {showTrophy && (
         <TrophyRoom onClose={() => setShowTrophy(false)} />
       )}
+
+      {/* メモ削除の「元に戻す」 */}
+      <UndoToast />
 
       {sikunEnabled && !showFocusMode && (
         <InstanceSikun

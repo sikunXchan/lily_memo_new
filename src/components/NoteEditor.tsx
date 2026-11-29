@@ -18,7 +18,8 @@ import TaskItem from '@tiptap/extension-task-item';
 import { Color } from '@tiptap/extension-color';
 import { common, createLowlight } from 'lowlight';
 import { useEffect, useState, useRef, useCallback, Component, type ErrorInfo, type ReactNode } from 'react';
-import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING, softDeleteNote } from '@/lib/db';
+import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING } from '@/lib/db';
+import { deleteNoteWithUndo } from '@/lib/noteDelete';
 import {
   ArrowLeft, Trash2,
   BarChart3, Binary,
@@ -28,7 +29,7 @@ import {
   Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   ArrowRightToLine, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart,
-  Sigma, ArrowUpNarrowWide, ArrowDownWideNarrow,
+  Sigma, ArrowUpNarrowWide, ArrowDownWideNarrow, MoreHorizontal,
 } from 'lucide-react';
 import CodeBlockComponent from './CodeBlockComponent';
 import HandwritingCanvas from './HandwritingCanvas';
@@ -151,6 +152,7 @@ export default function NoteEditor({ noteId, onClose, onSelectNote, embedded = f
   const [isTitleFocused, setIsTitleFocused] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [moreMenuTop, setMoreMenuTop] = useState(64);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCurrentIndex, setSearchCurrentIndex] = useState(-1);
@@ -757,11 +759,11 @@ const searchInputRef = useRef<HTMLInputElement>(null);
     await db.notes.update(noteId, { title, updatedAt: Date.now() });
   };
 
+  // No confirm(): in some installed-app setups the browser dialog never showed
+  // and returned false, so nothing was deleted. Delete now; the toast offers 元に戻す.
   const deleteNote = async () => {
-    if (confirm(t('このメモを削除してもよろしいですか？'))) {
-      await softDeleteNote(noteId);
-      onClose?.();
-    }
+    await deleteNoteWithUndo(noteId, note?.title ?? '');
+    onClose?.();
   };
 
   const dispatchSearch = useCallback((query: string, index: number) => {
@@ -996,19 +998,21 @@ const searchInputRef = useRef<HTMLInputElement>(null);
             {/* 常時表示アクション */}
 
             <button className="btn-tool" onClick={openSearch} title={t('メモ内検索')}><Search size={18} /></button>
-            {!isEditMode && <>
-              {!isHandwriting && (
-                <button
-                  className={`btn-tool${note?.shareId ? ' active' : ''}`}
-                  onClick={() => setShowShare(true)}
-                  title={note?.shareId ? t('共有中') : t('共有')}
-                  aria-label={note?.shareId ? t('共有中') : t('共有')}
-                ><Users size={18} /></button>
-              )}
-              <button className="btn-tool" onClick={() => setShowFolderPicker(true)} title={t('フォルダ移動')}><FolderInput size={18} /></button>
-            </>}
-            {/* 削除は編集中も出す（以前は閲覧モードだけで、編集中に消せなかった） */}
-            <button className="btn-tool btn-tool-delete" onClick={deleteNote} title={t('削除')} aria-label={t('削除')}><Trash2 size={18} /></button>
+            {/* 共有・フォルダ移動・削除は「…」にまとめ、閲覧中も編集中も使えるようにする
+                （以前は閲覧モードだけで、編集中は共有も削除もできなかった） */}
+            <button
+              className={`btn-tool btn-more${note?.shareId ? ' shared' : ''}${showMoreMenu ? ' open' : ''}`}
+              onClick={() => {
+                const r = headerRef.current?.getBoundingClientRect();
+                setMoreMenuTop(Math.round((r?.bottom ?? 60) + 4));
+                setShowMoreMenu(v => !v);
+              }}
+              title={t('その他の操作')}
+              aria-label={t('その他の操作')}
+              aria-expanded={showMoreMenu}
+            >
+              <MoreHorizontal size={20} />
+            </button>
 
             <div className="header-divider" />
 
@@ -1088,7 +1092,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
               <span className="tb-sep" aria-hidden />
               <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteRow')}><span>{t('行を削除')}</span></button>
               <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => changeTableStructure(editor, 'deleteColumn')}><span>{t('列を削除')}</span></button>
-              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => { if (confirm(t('この表を削除しますか？'))) editor.chain().focus().deleteTable().run(); }}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
+              <button className="tb-btn tb-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()}><Trash2 size={16} /><span>{t('表を削除')}</span></button>
             </div>
           )}
           <div className="format-bar-scroll">
@@ -1184,6 +1188,25 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                       </div>
                     </div>
                   </div>,
+                  document.body
+                )}
+                {showMoreMenu && typeof document !== 'undefined' && createPortal(
+                  <>
+                    <div className="note-more-backdrop" onClick={() => setShowMoreMenu(false)} />
+                    <div className="note-more-menu" style={{ top: moreMenuTop }} role="menu">
+                      {!isHandwriting && (
+                        <button className="note-more-item" onClick={() => { setShowMoreMenu(false); setShowShare(true); }}>
+                          <Users size={17} />{note?.shareId ? t('共有中（リンクを表示）') : t('共有')}
+                        </button>
+                      )}
+                      <button className="note-more-item" onClick={() => { setShowMoreMenu(false); setShowFolderPicker(true); }}>
+                        <FolderInput size={17} />{t('フォルダ移動')}
+                      </button>
+                      <button className="note-more-item danger" onClick={() => { setShowMoreMenu(false); void deleteNote(); }}>
+                        <Trash2 size={17} />{t('削除')}
+                      </button>
+                    </div>
+                  </>,
                   document.body
                 )}
                 {showShare && note?.id != null && typeof document !== 'undefined' && createPortal(
@@ -1862,6 +1885,24 @@ const searchInputRef = useRef<HTMLInputElement>(null);
           margin: 0 auto;
           color: var(--foreground);
         }
+
+        /* ===== 「…」メニュー（共有・フォルダ移動・削除） ===== */
+        .btn-tool.btn-more.shared { color: var(--primary); }
+        .btn-tool.btn-more.open { background: var(--accent); }
+        .note-more-backdrop { position: fixed; inset: 0; z-index: 2400; }
+        .note-more-menu {
+          position: fixed; right: 10px; z-index: 2401;
+          min-width: 220px; padding: 6px; border-radius: 14px;
+          background: var(--background); border: 1px solid var(--border);
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+        }
+        .note-more-item {
+          width: 100%; display: flex; align-items: center; gap: 10px;
+          height: 44px; padding: 0 12px; border: none; background: none; border-radius: 10px;
+          color: var(--foreground); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer;
+        }
+        .note-more-item:active { background: var(--accent); }
+        .note-more-item.danger { color: #e53e3e; }
 
         /* ===== Format bar (edit mode) ===== */
         .format-bar {

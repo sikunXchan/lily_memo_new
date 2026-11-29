@@ -27,6 +27,7 @@ function getRedis(): Redis {
 const TTL_S = 90 * 24 * 3600;          // 90 days after the last change
 const MAX_CONTENT = 3 * 1024 * 1024;  // 3 MB of note HTML
 const MAX_IDS = 50;
+const MAX_PACKED = 950 * 1024;         // stay under Upstash's 1 MB request limit
 
 export interface SharedNote {
   title: string;
@@ -57,25 +58,40 @@ export async function POST(req: NextRequest) {
   if (n.content.length > MAX_CONTENT) return NextResponse.json({ error: 'note too large' }, { status: 413 });
   const incoming: SharedNote = { title: n.title.slice(0, 500), content: n.content, updatedAt: n.updatedAt, type: typeof n.type === 'string' ? n.type : 'text' };
 
-  const redis = getRedis();
-  const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
+  try {
+    const redis = getRedis();
+    const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
 
-  let merged: SharedNote = incoming;
-  if (stored) {
-    const [win, lose] = incoming.updatedAt >= stored.updatedAt ? [incoming, stored] : [stored, incoming];
-    merged = { ...win, content: overlayQaChecks(win.content, lose.content) };
-    if (sameNote(merged, stored)) {
-      // Nothing new — just keep it alive.
-      await Promise.all([redis.expire(dataKey(id), TTL_S), redis.expire(tsKey(id), TTL_S)]);
-      return NextResponse.json({ ok: true, ts: stored.ts ?? 0, upToDate: sameNote(merged, incoming) });
+    let merged: SharedNote = incoming;
+    if (stored) {
+      const [win, lose] = incoming.updatedAt >= stored.updatedAt ? [incoming, stored] : [stored, incoming];
+      merged = { ...win, content: overlayQaChecks(win.content, lose.content) };
+      if (sameNote(merged, stored)) {
+        // Nothing new — just keep it alive.
+        await Promise.all([redis.expire(dataKey(id), TTL_S), redis.expire(tsKey(id), TTL_S)]);
+        return NextResponse.json({ ok: true, ts: stored.ts ?? 0, upToDate: sameNote(merged, incoming) });
+      }
     }
+    const ts = Date.now();
+    const packed = packForStore({ ...merged, ts });
+    // Upstash refuses requests over ~1 MB (image-heavy memos).
+    if (packed.length > MAX_PACKED) return NextResponse.json({ error: 'note too large' }, { status: 413 });
+    await Promise.all([
+      redis.set(dataKey(id), packed, { ex: TTL_S }),
+      redis.set(tsKey(id), ts, { ex: TTL_S }),
+    ]);
+    return NextResponse.json({ ok: true, ts, upToDate: sameNote(merged, incoming) });
+  } catch (e) {
+    return storageError(e);
   }
-  const ts = Date.now();
-  await Promise.all([
-    redis.set(dataKey(id), packForStore({ ...merged, ts }), { ex: TTL_S }),
-    redis.set(tsKey(id), ts, { ex: TTL_S }),
-  ]);
-  return NextResponse.json({ ok: true, ts, upToDate: sameNote(merged, incoming) });
+}
+
+// The store said no (plan limits, missing configuration, network…): say why,
+// so the app can show it instead of a generic failure.
+function storageError(e: unknown) {
+  const detail = e instanceof Error ? e.message : String(e);
+  console.error('share storage error:', detail);
+  return NextResponse.json({ error: 'storage', detail: detail.slice(0, 300) }, { status: 503 });
 }
 
 // GET ?ids=a,b&since=t1,t2 — one MGET of the small ts keys; only notes that
@@ -87,14 +103,15 @@ export async function GET(req: NextRequest) {
   if (ids.length === 0) return NextResponse.json({ items: [], missing: [] });
 
   const redis = getRedis();
-  const tss = await redis.mget<(number | null)[]>(...ids.map(tsKey));
+  let tss: (number | null)[];
+  try { tss = await redis.mget<(number | null)[]>(...ids.map(tsKey)); } catch (e) { return storageError(e); }
   const items: { id: string; ts: number; note: SharedNote }[] = [];
   const missing: string[] = [];
   await Promise.all(ids.map(async (id, i) => {
     const ts = Number(tss[i]);
     if (!ts) { missing.push(id); return; }
     if (ts <= (since[i] || 0)) return;
-    const note = unpackFromStore<SharedNote>(await redis.get(dataKey(id)));
+    const note = unpackFromStore<SharedNote>(await redis.get(dataKey(id)).catch(() => null));
     if (note) items.push({ id, ts, note: { title: note.title, content: note.content, updatedAt: note.updatedAt, type: note.type } });
     else missing.push(id);
   }));

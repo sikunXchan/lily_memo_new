@@ -6,7 +6,8 @@ import {
   ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin, Link2, Users,
   MoreHorizontal, Trash2,
 } from 'lucide-react';
-import { db, newSyncId, softDeleteNote } from '@/lib/db';
+import { db, newSyncId } from '@/lib/db';
+import { deleteNoteWithUndo } from '@/lib/noteDelete';
 import type { Folder as FolderType, Note } from '@/lib/db';
 import { useT, translate } from '@/lib/i18n';
 import { getAppLang } from '@/lib/appLang';
@@ -118,10 +119,10 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
   }, []);
 
   const [rowMenu, setRowMenu] = useState<{ id: number; up: boolean } | null>(null);
+  // Deletes right away; the toast at the bottom offers 元に戻す (lib/noteDelete.ts).
   const deleteNote = async (n: Note) => {
     if (n.id == null) return;
-    if (!confirm(t('「{title}」を削除しますか？', { title: n.title || t('無題のメモ') }))) return;
-    await softDeleteNote(n.id);
+    await deleteNoteWithUndo(n.id, n.title);
   };
 
   const renderRow = (n: Note, inFolder?: boolean) => {

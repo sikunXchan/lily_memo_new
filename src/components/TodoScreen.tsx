@@ -208,7 +208,6 @@ export default function TodoScreen({ onGoBack }: TodoScreenProps) {
   };
   const deleteGroup = async (g: TodoGroup) => {
     setMenu(null);
-    if (!confirm(t('グループ「{name}」を削除しますか？中のタスクは「グループなし」に移ります。', { name: g.name }))) return;
     await removeTodoGroup(g);
   };
   const toggleCollapse = (gid: string) => {

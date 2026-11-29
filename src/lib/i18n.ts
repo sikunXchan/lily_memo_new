@@ -1210,14 +1210,12 @@ const EN: Record<string, string> = {
   "共有されたメモが見つかりませんでした。リンクが間違っているか、共有の期限が切れています。": "Couldn't find the shared memo. The link may be wrong, or the share has expired.",
   // 表の操作（NoteEditor の書式バー）
   "次のセル": "Next cell",
-  "この表を削除しますか？": "Delete this table?",
   // ToDo（グループ）
   "「{name}」に追加...": "Add to “{name}”...",
   "このグループだけ表示": "Show only this group",
   "このグループにはまだタスクがありません": "No tasks in this group yet",
   "その他の操作": "More actions",
   "グループ": "Group",
-  "グループ「{name}」を削除しますか？中のタスクは「グループなし」に移ります。": "Delete the group “{name}”? Its tasks move to “No group”.",
   "グループなし": "No group",
   "グループの操作": "Group actions",
   "グループを削除": "Delete group",
@@ -1240,7 +1238,11 @@ const EN: Record<string, string> = {
   "昇順": "Ascending",
   "降順": "Descending",
   "今のセル": "Current cell",
-  "「{title}」を削除しますか？": "Delete “{title}”?",
+  "「{title}」を削除しました": "Deleted “{title}”",
+  "共有中（リンクを表示）": "Shared (show link)",
+  "このメモは大きすぎて共有できません（画像が多いメモなど）。": "This memo is too large to share (for example, many images).",
+  "共有に使うサーバーの利用上限に達しています。しばらくしてから試してね。": "The sharing server has reached its usage limit. Please try again later.",
+  "共有リンクを作れませんでした。": "Couldn't create a share link.",
   "上（なければ左）に並んだ数を計算します。セルに =B2*C2 や =SUM(B2:B5) と書いても計算できます。列は A, B, C…、行は上から 1, 2, 3…": "Calculates the numbers above (or to the left). You can also type a formula such as =B2*C2 or =SUM(B2:B5) in a cell. Columns are A, B, C…, rows 1, 2, 3… from the top.",
 };
 

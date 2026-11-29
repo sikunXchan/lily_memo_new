@@ -549,14 +549,31 @@ export async function ensureStudySyncIds(): Promise<number> {
 // instead of removing the row, so the deletion propagates through liveSync /
 // backup — a hard delete just makes the row vanish locally and the other
 // device, which only ever adds/updates from the remote snapshot, would keep it.
+// The tombstone's clock must beat every copy of the note that sync has seen:
+// a note last saved on a device whose clock runs ahead carries a "future"
+// updatedAt, and a deletion stamped with plain Date.now() then lost the
+// last-write-wins merge — the note stayed alive on the other devices.
+async function stampNoteDeleted(id: number, deleted: boolean): Promise<void> {
+  await db.transaction('rw', db.notes, async () => {
+    const cur = await db.notes.get(id);
+    if (!cur) return;
+    const t = Math.max(Date.now(), (cur.updatedAt ?? 0) + 1);
+    // 0 (not undefined) when restoring, so the undelete also syncs.
+    await db.notes.update(id, { deletedAt: deleted ? t : 0, updatedAt: t });
+  });
+}
+
 export async function softDeleteNote(id: number): Promise<void> {
-  const t = Date.now();
-  await db.notes.update(id, { deletedAt: t, updatedAt: t });
+  await stampNoteDeleted(id, true);
 }
 
 export async function softDeleteNotes(ids: number[]): Promise<void> {
-  const t = Date.now();
-  await Promise.all(ids.map(id => db.notes.update(id, { deletedAt: t, updatedAt: t })));
+  await Promise.all(ids.map(id => stampNoteDeleted(id, true)));
+}
+
+/** Undo a soft delete (the 元に戻す button after deleting a memo). */
+export async function restoreNote(id: number): Promise<void> {
+  await stampNoteDeleted(id, false);
 }
 
 export async function softDeleteFolder(id: number): Promise<void> {
