@@ -771,8 +771,8 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   // No confirm(): in some installed-app setups the browser dialog never showed
   // and returned false, so nothing was deleted. Delete now; the toast offers 元に戻す.
   const deleteNote = async () => {
-    await deleteNoteWithUndo(noteId, note?.title ?? '');
-    onClose?.();
+    // Close only when it really was deleted (a failure is shown in the toast).
+    if (await deleteNoteWithUndo(noteId, note?.title ?? '')) onClose?.();
   };
 
   const dispatchSearch = useCallback((query: string, index: number) => {

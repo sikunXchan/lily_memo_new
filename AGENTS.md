@@ -29,6 +29,7 @@ Lily Memo は、メモ・AIアシスタント「Lily」・学習記録・演習/
 - **dev サーバーは必ず `npx next dev --webpack`**。`next dev` だけだと Turbopack になり、このプロジェクトの webpack 設定と競合して警告が出る（`package.json` の `build` も `next build --webpack`）。
 - 変更の検証は tsc(`npx tsc --noEmit`) → lint(`npm run lint`) → build(`npm run build`) の順。lint はリポジトリ全体で既存の警告が多数あるので、**自分の変更で新規のエラー/警告が増えていないか**を見る。
 - **古いビルドの自動更新** — `src/lib/appUpdate.ts`。画面ごとのコードは `next/dynamic` の別チャンクなので、ホーム画面のアプリを開いたままデプロイをまたぐと、未読込のチャンクがサーバーに無くボタンが無反応になる。ビルドID（`next.config.ts` の `LILY_BUILD_ID`、Vercel ではコミットSHA）を `/api/version` と比べ、アプリに戻ったとき/チャンク読み込み失敗時に読み込み直す（入力中は待つ・同じ理由での連続リロードはしない）。
+- **IndexedDB の接続切れ** — `src/lib/dbHealth.ts`。iPhone のホーム画面アプリは裏から戻ると IndexedDB の接続が切れていることがあり（WebKit の不具合、onclose も来ない）、以後の読み書きが全部失敗してボタンが無反応に見える。大事な書き込みは `withDb()` で包む（接続切れなら開き直して1回やり直す）。アプリに戻ったときにも確認して開き直す。
 - UI 機能は実ブラウザで動作確認する。Playwright の Chromium は `/opt/pw-browsers/chromium` にプリインストール済み（`playwright-core` を作業用ディレクトリに入れて `chromium.launch({ executablePath, args:['--no-sandbox'] })`）。初回起動のスプラッシュは `sessionStorage['lily-splash-shown']='1'` で、ようこそモーダルは `button.am-close` で閉じる。モバイル幅(≤1024)はバブルホーム、デスクトップ幅は HomeHero にルーティングされる。
 
 ## AI（Lily）のプロンプト構成 — `src/lib/gemini.ts`
