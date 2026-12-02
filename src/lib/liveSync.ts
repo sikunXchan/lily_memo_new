@@ -1,4 +1,4 @@
-import { liveQuery, type Table } from 'dexie';
+import Dexie, { liveQuery, type Table, type IndexableType } from 'dexie';
 import { db, newSyncId, ensureStudySyncIds } from './db';
 import type { Note, Folder, StudySession, StudyCategory, Exam, ScheduleDay, SavedChat, Todo, TodoGroup, EarnedBadge, ProblemSet, Diary, LessonSession, DiagramSet } from './db';
 import { getPlanSyncState, applyPlanSyncState, registerPlanSyncHook, type PlanSyncState } from './points';
@@ -12,6 +12,14 @@ const PUSH_DEBOUNCE_MS  = 8_000;
 const POLL_INTERVAL_MS  = 30_000;
 const MERGE_SUPPRESS_MS = 5_000;  // suppress push triggers right after a merge
 const MAX_PUSH_BYTES    = 7.5 * 1024 * 1024;
+// A push normally carries only the records written since the last push (see
+// "Changed-record tracking" below). Once a day — and on the first push with a
+// sync key — the whole snapshot goes up instead, as a safety net for anything
+// the tracking could miss.
+const FULL_PUSH_EVERY_MS = 24 * 3600_000;
+const DIRTY_STORAGE_KEY  = 'lily_livesync_dirty';
+const FULL_STORAGE_KEY   = 'lily_livesync_full';
+const DIRTY_CAP          = 3000;
 
 // Snapshot records carry the *sync ids* of their relations, because numeric
 // auto-increment ids (folderId, parentId, categoryId) are device-local and
@@ -71,27 +79,123 @@ function stripSavedChatForSync(chat: SavedChat): SavedChat {
   }
 }
 
+// ── Changed-record tracking ──────────────────────────────────────
+// Every push used to upload the WHOLE snapshot (every memo, images included)
+// 8 s after any edit — that alone used up the Vercel plan's transfer allowance.
+// Now the write hooks record which rows changed (table → primary key), and a
+// push sends just those. The server merges per record and treats a missing one
+// as "no news", so a partial push is safe. The set is kept in localStorage so
+// an edit made right before the app is killed still goes up next time.
+type DirtyKeys = Record<string, IndexableType[]>;
+let _dirty: Map<string, Map<string, number>> | null = null; // table → JSON(pk) → seq
+let _dirtySeq = 0;
+let _dirtySaveTimer: ReturnType<typeof setTimeout> | null = null;
+// Transactions in which mergeSnapshot applies a remote record: writing back
+// what we just received would only bounce it to the server again.
+const _remoteTx = new WeakSet<object>();
+
+function dirtyMap(): Map<string, Map<string, number>> {
+  if (_dirty) return _dirty;
+  _dirty = new Map();
+  try {
+    const raw = JSON.parse(localStorage.getItem(DIRTY_STORAGE_KEY) ?? '{}') as Record<string, string[]>;
+    for (const [table, keys] of Object.entries(raw)) {
+      if (Array.isArray(keys)) _dirty.set(table, new Map(keys.map(k => [k, ++_dirtySeq])));
+    }
+  } catch { /* corrupt — the daily full push covers it */ }
+  return _dirty;
+}
+
+function saveDirty() {
+  if (_dirtySaveTimer) { clearTimeout(_dirtySaveTimer); _dirtySaveTimer = null; }
+  try {
+    const out: Record<string, string[]> = {};
+    for (const [table, keys] of dirtyMap()) if (keys.size) out[table] = [...keys.keys()];
+    localStorage.setItem(DIRTY_STORAGE_KEY, JSON.stringify(out));
+  } catch { /* storage full/blocked — still tracked in memory */ }
+}
+
+function markDirty(table: string, key: unknown) {
+  if (key == null) return;
+  const m = dirtyMap();
+  let keys = m.get(table);
+  if (!keys) { keys = new Map(); m.set(table, keys); }
+  keys.set(JSON.stringify(key), ++_dirtySeq);
+  // Tracking runs even while sync is off (so nothing is missed when it is
+  // turned back on). Past a cap, give up on the list and send everything once.
+  let total = 0;
+  for (const t of m.values()) total += t.size;
+  if (total > DIRTY_CAP) {
+    m.clear();
+    try { localStorage.removeItem(FULL_STORAGE_KEY); } catch { /* ignore */ }
+  }
+  if (!_dirtySaveTimer) _dirtySaveTimer = setTimeout(saveDirty, 500);
+}
+
+/** The keys to send now, and the seq they were taken at. */
+function takeDirty(): { keys: DirtyKeys; seq: number } {
+  const keys: DirtyKeys = {};
+  for (const [table, m] of dirtyMap()) {
+    if (m.size) keys[table] = [...m.keys()].map(k => JSON.parse(k) as IndexableType);
+  }
+  return { keys, seq: _dirtySeq };
+}
+
+/** After a successful push: forget what was sent, unless it changed again since. */
+function clearDirty(upToSeq: number) {
+  for (const m of dirtyMap().values()) {
+    for (const [k, seq] of m) if (seq <= upToSeq) m.delete(k);
+  }
+  saveDirty();
+}
+
+function fullPushDue(): boolean {
+  try {
+    const f = JSON.parse(localStorage.getItem(FULL_STORAGE_KEY) ?? 'null') as { key?: string; at?: number } | null;
+    return !f || f.key !== _key || Date.now() - (f.at ?? 0) > FULL_PUSH_EVERY_MS;
+  } catch { return true; }
+}
+
 // ── Build local snapshot ─────────────────────────────────────────
-async function buildSnapshot(): Promise<LiveSnapshot> {
-  const [notes, folders, studySessions, studyCategories, exams, scheduleDays, savedChats, todos, earnedBadges, problemSets, diaries, lessonSessions, diagramSets, todoGroups] = await Promise.all([
-    db.notes.toArray(),
+// With `only`, each table holds just the listed rows (a delta push); without
+// it, everything.
+async function readTable<T>(table: Table<T>, keys: IndexableType[] | undefined, partial: boolean): Promise<T[]> {
+  if (!partial) return table.toArray();
+  if (!keys?.length) return [];
+  return (await table.bulkGet(keys)).filter((r): r is T => r != null);
+}
+
+async function buildSnapshot(only?: DirtyKeys): Promise<LiveSnapshot> {
+  const part = !!only;
+  const k = (name: string) => only?.[name];
+  // Folders and categories are read whole either way: other records refer to
+  // them by syncId, so the lookup maps need all of them (both are tiny).
+  const [notes, allFolders, studySessions, allCategories, exams, scheduleDays, savedChats, todos, earnedBadges, problemSets, diaries, lessonSessions, diagramSets, todoGroups] = await Promise.all([
+    readTable(db.notes, k('notes'), part),
     db.folders.toArray(),
-    db.studySessions.toArray(),
+    readTable(db.studySessions, k('studySessions'), part),
     db.studyCategories.toArray(),
-    db.exams.toArray(),
-    db.scheduleDays.toArray(),
-    db.savedChats.toArray(),
-    db.todos.toArray(),
-    db.earnedBadges.toArray(),
-    db.problemSets.toArray(),
-    db.diaries.toArray(),
-    db.lessonSessions.toArray(),
-    db.diagramSets.toArray(),
-    db.todoGroups.toArray(),
+    readTable(db.exams, k('exams'), part),
+    readTable(db.scheduleDays, k('scheduleDays'), part),
+    readTable(db.savedChats, k('savedChats'), part),
+    readTable(db.todos, k('todos'), part),
+    readTable(db.earnedBadges, k('earnedBadges'), part),
+    readTable(db.problemSets, k('problemSets'), part),
+    readTable(db.diaries, k('diaries'), part),
+    readTable(db.lessonSessions, k('lessonSessions'), part),
+    readTable(db.diagramSets, k('diagramSets'), part),
+    readTable(db.todoGroups, k('todoGroups'), part),
   ]);
-  // Enrich cross-table references with stable syncIds (see SyncNote above).
-  const folderSyncById = new Map(folders.filter(f => f.id != null && f.syncId).map(f => [f.id!, f.syncId]));
-  const catSyncById    = new Map(studyCategories.filter(c => c.id != null && c.syncId).map(c => [c.id!, c.syncId!]));
+  const pick = <T extends { id?: number }>(rows: T[], keys?: IndexableType[]): T[] => {
+    if (!part) return rows;
+    const want = new Set(keys ?? []);
+    return rows.filter(r => r.id != null && want.has(r.id));
+  };
+  const folders = pick(allFolders, k('folders'));
+  const studyCategories = pick(allCategories, k('studyCategories'));
+  const folderSyncById = new Map(allFolders.filter(f => f.id != null && f.syncId).map(f => [f.id!, f.syncId]));
+  const catSyncById    = new Map(allCategories.filter(c => c.id != null && c.syncId).map(c => [c.id!, c.syncId!]));
+  // Cross-table references go out as stable syncIds (see SyncNote above).
   // A deleted memo goes out without its body: only the tombstone (deletedAt +
   // updatedAt) matters to the other side. With the body, deleting an
   // image-heavy memo pushed the snapshot over MAX_PUSH_BYTES, the trimmer then
@@ -129,8 +233,8 @@ async function buildSnapshot(): Promise<LiveSnapshot> {
 // a handful of notes are too image-heavy to upload. Dropping a record just
 // omits it from THIS push — the server keeps its existing copy, so nothing is
 // deleted; that note simply syncs later once it fits (or via manual backup).
-function trimSnapshotToFit(snapshot: LiveSnapshot): string {
-  let body = JSON.stringify({ key: _key, snapshot });
+function trimSnapshotToFit(snapshot: LiveSnapshot, since: number): string {
+  let body = JSON.stringify({ key: _key, snapshot, since });
   if (body.length <= MAX_PUSH_BYTES) return body;
 
   const noteSize = (n: SyncNote)  => n.content?.length  ?? 0;
@@ -158,7 +262,7 @@ function trimSnapshotToFit(snapshot: LiveSnapshot): string {
   if (dropNotes.size) snapshot.notes      = snapshot.notes.filter(n => !dropNotes.has(n));
   if (dropChats.size) snapshot.savedChats = snapshot.savedChats.filter(c => !dropChats.has(c));
 
-  body = JSON.stringify({ key: _key, snapshot });
+  body = JSON.stringify({ key: _key, snapshot, since });
   // Safety net: if the estimate undershot, keep dropping the single largest
   // remaining note (then chat) until we're under the cap (bounded, rarely runs).
   let guard = 0;
@@ -170,7 +274,7 @@ function trimSnapshotToFit(snapshot: LiveSnapshot): string {
     if (nSize === 0 && cSize === 0) break; // nothing heavy left to drop
     if (nSize >= cSize && topNote) snapshot.notes      = snapshot.notes.filter(n => n !== topNote);
     else if (topChat)              snapshot.savedChats = snapshot.savedChats.filter(c => c !== topChat);
-    body = JSON.stringify({ key: _key, snapshot });
+    body = JSON.stringify({ key: _key, snapshot, since });
   }
   return body;
 }
@@ -187,15 +291,20 @@ async function push() {
     return;
   }
   try {
-    const snapshot = await buildSnapshot();
-    let body = JSON.stringify({ key: _key, snapshot });
+    const full = fullPushDue();
+    const { keys, seq } = takeDirty();
+    const snapshot = await buildSnapshot(full ? undefined : keys);
+    // `since` tells the server what we have already pulled, so it can say we
+    // are up to date without us downloading anything (see the route).
+    const since = _lastSyncTs;
+    let body = JSON.stringify({ key: _key, snapshot, since });
     if (body.length > MAX_PUSH_BYTES) {
       // Snapshot too large — almost always notes with embedded base64 images.
       // Shrink it to fit by dropping the heaviest note/chat records, but NEVER
       // abort the whole push: a wholesale abort stranded every OTHER table
       // (todos, folders, study history, diaries…) on this device, so nothing —
       // not even a one-line todo — ever synced out while one big note existed.
-      body = trimSnapshotToFit(snapshot);
+      body = trimSnapshotToFit(snapshot, since);
       console.warn('liveSync: snapshot exceeded the push size limit; the largest image-heavy notes were left out of this sync (every other record still synced)');
     }
     const res = await fetch('/api/sync/live', {
@@ -205,6 +314,10 @@ async function push() {
     });
     if (!res.ok) throw new Error(`push failed: ${res.status}`);
     _pushFailures = 0;
+    clearDirty(seq);
+    if (full) {
+      try { localStorage.setItem(FULL_STORAGE_KEY, JSON.stringify({ key: _key, at: Date.now() })); } catch { /* retry tomorrow */ }
+    }
     const out = await res.json().catch(() => ({})) as { ts?: number; upToDate?: boolean };
     if (out.upToDate && typeof out.ts === 'number') {
       // The server had nothing we lack: mark ourselves current instead of
@@ -312,6 +425,7 @@ async function mergeSnapshot(remote: LiveSnapshot) {
       // the two (the memo is open and being typed in) must not be overwritten
       // with the version read a moment earlier.
       await db.transaction('rw', db.notes, async () => {
+        if (Dexie.currentTransaction) _remoteTx.add(Dexie.currentTransaction);
         const local = await db.notes.where('syncId').equals(r.syncId).first();
         if (!local) {
           await db.notes.add({ ...rest, folderId, syncId: r.syncId || newSyncId() });
@@ -325,7 +439,11 @@ async function mergeSnapshot(remote: LiveSnapshot) {
           // updatedAt stays: the write hook still schedules a push, and the
           // server merges the ticks the same way.
           const content = overlayQaChecks(local.content ?? '', r.content);
-          if (content !== local.content) await db.notes.update(local.id!, { content });
+          if (content !== local.content) {
+            await db.notes.update(local.id!, { content });
+            // A merge of both sides' ✓ — the server needs this one.
+            markDirty('notes', local.id!);
+          }
         }
       });
     }
@@ -607,6 +725,9 @@ async function poll(force = false) {
     if (!res.ok) return;
     const json = await res.json() as { changed: boolean; ts?: number; snapshot?: LiveSnapshot };
     if (!json.changed || !json.snapshot) return;
+    // The delta carries only changed records; the ts it was cut at is what we
+    // now hold up to.
+    if (typeof json.ts === 'number') json.snapshot.ts = json.ts;
     await mergeSnapshot(json.snapshot);
   } catch { /* network error */ }
   finally { _isPolling = false; }
@@ -617,7 +738,7 @@ async function poll(force = false) {
 // a change made within the 3s debounce before the app is backgrounded would
 // simply never push. Flush on hide, and re-poll the moment we come back.
 function onVisibilityChange() {
-  if (document.visibilityState === 'hidden') flushPendingPush();
+  if (document.visibilityState === 'hidden') { saveDirty(); flushPendingPush(); }
   else { void poll(); }
 }
 function onOnline() {
@@ -625,6 +746,7 @@ function onOnline() {
   schedulePush(); // local changes made while offline still need to go up
 }
 function onPageHide() {
+  saveDirty();
   flushPendingPush();
 }
 
@@ -644,15 +766,27 @@ function installWriteHooks() {
   // Must return undefined: a non-undefined return from a 'creating'/'updating'
   // hook is treated by Dexie as a primary-key / modifications override.
   const onWrite = () => { try { schedulePush(); } catch { /* never block the write */ } };
+  // Also note WHICH row changed, so the push can send only that (see
+  // "Changed-record tracking"). Rows written while applying a remote record
+  // are skipped — the server already has them.
+  const note = (table: string, key: unknown, tx: unknown) => {
+    try { if (!(tx && _remoteTx.has(tx as object))) markDirty(table, key); } catch { /* never block the write */ }
+  };
   const tables = [
     db.notes, db.folders, db.studySessions, db.studyCategories, db.exams,
     db.scheduleDays, db.savedChats, db.todos, db.earnedBadges, db.problemSets,
     db.diaries, db.lessonSessions, db.diagramSets, db.todoGroups,
   ] as unknown as Table[];
   for (const table of tables) {
-    table.hook('creating', onWrite);
-    table.hook('updating', onWrite);
-    table.hook('deleting', onWrite);
+    const name = table.name;
+    table.hook('creating', function (this: { onsuccess?: (key: unknown) => void }, primKey, _obj, tx) {
+      // Auto-increment ids are only known once the add succeeds.
+      if (primKey != null) note(name, primKey, tx);
+      else this.onsuccess = (key) => note(name, key, tx);
+      onWrite();
+    });
+    table.hook('updating', (_mods, primKey, _obj, tx) => { note(name, primKey, tx); onWrite(); });
+    table.hook('deleting', (primKey, _obj, tx) => { note(name, primKey, tx); onWrite(); });
   }
 }
 
