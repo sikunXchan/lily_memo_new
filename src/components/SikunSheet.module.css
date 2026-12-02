@@ -119,6 +119,7 @@
 
 .pair { display: flex; gap: 10px; }
 .pair > * { flex: 1; }
+.pair > .backBtn { flex: none; padding: 0 14px; }
 
 .textLink {
   align-self: center;

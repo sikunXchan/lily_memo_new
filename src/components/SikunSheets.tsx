@@ -5,7 +5,7 @@
 // Design: Claude Design canvas "sikun 問題・タイマー".
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { X, Play, Pause, Plus, Minus, PenLine, ArrowRight, EyeOff, Check } from 'lucide-react';
+import { X, Play, Pause, Plus, Minus, PenLine, ArrowLeft, ArrowRight, EyeOff, Check } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { renderRich } from '@/lib/richText';
 import { noteHtmlToText } from '@/lib/noteText';
@@ -286,6 +286,9 @@ export function QuizSheet({ noteId, en, onClose, onCardChange }: {
           </div>
 
           <div className={s.pair}>
+            <button className={`${s.outline} ${s.backBtn}`} onClick={back} disabled={pos === 0} aria-label={t('前の問題に戻る')}>
+              <ArrowLeft size={17} strokeWidth={2.2} />{t('戻る')}
+            </button>
             {unsavedAi ? (
               <button className={s.ink} onClick={known}>{t('メモに追加')}<span className={s.kbd}>1</span></button>
             ) : (
@@ -318,6 +321,7 @@ export function QuizSheet({ noteId, en, onClose, onCardChange }: {
             <button className={s.ink} onClick={() => startDeck(againCards)}>{t('まだの{n}枚をもう一度', { n: againCards.length })}</button>
           )}
           <button className={againCards.length > 0 ? s.outline : s.ink} onClick={() => void load(skipChecked)}>{t('最初から')}</button>
+          <button className={s.textLink} onClick={back}><ArrowLeft size={15} />{t('最後の問題に戻る')}</button>
           {aiLink}
         </>
       ) : (

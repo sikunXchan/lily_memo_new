@@ -140,6 +140,8 @@ const EN: Record<string, string> = {
   'キャンセル': 'Cancel',
   '閉じる': 'Close',
   '戻る': 'Back',
+  '前の問題に戻る': 'Back to the previous question',
+  '最後の問題に戻る': 'Back to the last question',
   '追加': 'Add',
   '編集': 'Edit',
   '完了': 'Done',
