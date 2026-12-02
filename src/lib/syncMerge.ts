@@ -231,12 +231,14 @@ export function mergeSnapshots(base: SyncSnapshot, incoming: SyncSnapshot): Sync
   };
 }
 
-// Order-independent JSON for comparing records.
+// Order-independent JSON for comparing records. `_st` (the server's per-record
+// stamp, see stampSnapshot) is bookkeeping, not data, so it never makes two
+// records differ.
 function stableStringify(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).filter(k => o[k] !== undefined).sort()
+    return `{${Object.keys(o).filter(k => o[k] !== undefined && k !== ST).sort()
       .map(k => `${JSON.stringify(k)}:${stableStringify(o[k])}`).join(',')}}`;
   }
   return JSON.stringify(v) ?? 'null';
@@ -263,4 +265,88 @@ export function snapshotsEqual(a: SyncSnapshot, b: SyncSnapshot): boolean {
     }
   }
   return true;
+}
+
+// ── Per-record server stamps (delta pull) ────────────────────────
+// Every record the server stores carries `_st`: the server time of the write
+// that last changed it. A device polling with `since` then gets only the
+// records stamped after it, instead of the whole snapshot (images and all) on
+// every change — that full download was most of the app's Vercel traffic.
+// `_st` is server-side only: the GET route strips it before answering.
+const ST = '_st';
+
+function isRecArray(v: unknown): v is Rec[] {
+  return Array.isArray(v) && v.every(r => r != null && typeof r === 'object' && !Array.isArray(r));
+}
+
+function withoutSt(r: Rec): Rec {
+  if (!(ST in r)) return r;
+  const { [ST]: _drop, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return rest;
+}
+
+/** Drop any `_st` a client sent (it is the server's to set). */
+export function stripStamps(snap: SyncSnapshot): SyncSnapshot {
+  const out: SyncSnapshot = { ...snap };
+  for (const [k, v] of Object.entries(out)) {
+    if (isRecArray(v)) out[k] = v.map(withoutSt);
+  }
+  return out;
+}
+
+/**
+ * Stamp the records of a freshly merged snapshot. A record kept from `base`
+ * as-is keeps its stamp (or gets `baseTs` if it predates stamping — it was
+ * stored no later than that); anything new or changed gets `ts`.
+ * `foreign` is true when a changed record is not exactly what `incoming`
+ * sent — the pushing device lacks it (e.g. Q&A ✓ merged in from the base).
+ */
+export function stampSnapshot(
+  merged: SyncSnapshot, base: SyncSnapshot, incoming: SyncSnapshot, baseTs: number, ts: number,
+): { snapshot: SyncSnapshot; foreign: boolean } {
+  const out: SyncSnapshot = { ...merged };
+  let foreign = false;
+  for (const [k, v] of Object.entries(merged)) {
+    if (!isRecArray(v)) continue;
+    const baseArr = isRecArray(base[k]) ? (base[k] as Rec[]) : [];
+    const incArr  = isRecArray(incoming[k]) ? (incoming[k] as Rec[]) : [];
+    const baseRefs = new Set(baseArr);
+    const incRefs  = new Set(incArr);
+    let baseStrs: Set<string> | null = null;
+    let incStrs:  Set<string> | null = null;
+    out[k] = v.map(r => {
+      if (baseRefs.has(r)) return ST in r ? r : { ...r, [ST]: baseTs };
+      // Rebuilt but identical (badges are re-created on every merge).
+      const str = stableStringify(r);
+      baseStrs ??= new Set(baseArr.map(stableStringify));
+      if (baseStrs.has(str)) {
+        const same = baseArr.find(b => stableStringify(b) === str)!;
+        return { ...withoutSt(r), [ST]: num(same[ST]) || baseTs };
+      }
+      if (!incRefs.has(r)) {
+        incStrs ??= new Set(incArr.map(stableStringify));
+        if (!incStrs.has(str)) foreign = true;
+      }
+      return { ...withoutSt(r), [ST]: ts };
+    });
+  }
+  return { snapshot: out, foreign };
+}
+
+/**
+ * The part of a stored snapshot a device polling with `since` lacks: records
+ * stamped after `since` (unstamped ones are sent too, to be safe), plus the
+ * small non-table fields. `_st` is removed from what goes out.
+ */
+export function snapshotSince(stored: SyncSnapshot, since: number): SyncSnapshot {
+  const out: SyncSnapshot = {};
+  for (const [k, v] of Object.entries(stored)) {
+    if (k === 'ts') continue;
+    if (isRecArray(v)) {
+      out[k] = v.filter(r => since <= 0 || !(ST in r) || num(r[ST]) > since).map(withoutSt);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
 }
