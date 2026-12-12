@@ -581,6 +581,18 @@ export async function softDeleteFolder(id: number): Promise<void> {
   await db.folders.update(id, { deletedAt: t, updatedAt: t });
 }
 
+/** Delete a folder; the memos in it stay, moved to フォルダなし. */
+export async function deleteFolderKeepNotes(id: number): Promise<void> {
+  await db.transaction('rw', db.folders, db.notes, async () => {
+    const t = Date.now();
+    const inside = await db.notes.filter(n => n.folderId === id).toArray();
+    for (const n of inside) {
+      await db.notes.update(n.id!, { folderId: undefined, updatedAt: Math.max(t, (n.updatedAt ?? 0) + 1) });
+    }
+    await db.folders.update(id, { deletedAt: t, updatedAt: t });
+  });
+}
+
 export async function softDeleteSession(id: number): Promise<void> {
   const t = Date.now();
   await db.studySessions.update(id, { deletedAt: t, updatedAt: t });

@@ -218,6 +218,8 @@ const EN: Record<string, string> = {
   '色を変更': 'Change color',
   'メモを追加': 'Add note',
   'フォルダを削除': 'Delete folder',
+  'フォルダ「{name}」を削除しますか？中のメモ{n}件は「フォルダなし」に移ります。': 'Delete the folder "{name}"? Its {n} memos will move to "No folder".',
+  'フォルダ「{name}」を削除しますか？': 'Delete the folder "{name}"?',
   '名前を変更': 'Rename',
   'メモはありません': 'No notes',
   '検索結果': 'Search results',

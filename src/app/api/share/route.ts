@@ -4,8 +4,13 @@
 // 共有されたメモ1つだけ。キーは推測できない共有ID（lib/noteShare.ts が作る）。
 //   lily:share:<id>:data  … メモ本体（gzip, lib/syncStore.ts）
 //   lily:share:<id>:ts    … 最後に変わった時刻（変更確認はこれだけを MGET で読む）
+//   lily:share:<id>:m     … { u: updatedAt, d: 本体のダイジェスト, ts }。push はまずこれだけを
+//                           読み、同じ内容なら何もしない・新しい版で Q&A が無ければ本体を
+//                           読まずに書く（編集中は数秒ごとに push が来るので、毎回本体を
+//                           読み書きすると Upstash の帯域上限にすぐ届く）
 // 最後の更新から TTL_S たつと消える。
 
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { packForStore, unpackFromStore, getRedis } from '@/lib/syncStore';
@@ -27,6 +32,15 @@ export interface SharedNote {
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{16,48}$/.test(id);
 const dataKey = (id: string) => `lily:share:${id}:data`;
 const tsKey = (id: string) => `lily:share:${id}:ts`;
+const metaKey = (id: string) => `lily:share:${id}:m`;
+
+interface ShareMeta { u: number; d: string; ts: number }
+
+function digestNote(n: SharedNote): string {
+  return 'd' + createHash('sha1')
+    .update(JSON.stringify([n.title, n.content, n.updatedAt, n.type ?? 'text']))
+    .digest('base64url').slice(0, 16);
+}
 
 function sameNote(a: SharedNote, b: SharedNote): boolean {
   return a.title === b.title && a.content === b.content && a.updatedAt === b.updatedAt && (a.type ?? 'text') === (b.type ?? 'text');
@@ -48,26 +62,45 @@ export async function POST(req: NextRequest) {
 
   try {
     const redis = await getRedis();
-    const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
+    const digest = digestNote(incoming);
+    const meta = await redis.get<ShareMeta>(metaKey(id));
+    if (meta && meta.d === digest) {
+      // Same as stored — nothing to read or write.
+      return NextResponse.json({ ok: true, ts: meta.ts ?? 0, upToDate: true });
+    }
 
     let merged: SharedNote = incoming;
-    if (stored) {
-      const [win, lose] = incoming.updatedAt >= stored.updatedAt ? [incoming, stored] : [stored, incoming];
-      merged = { ...win, content: overlayQaChecks(win.content, lose.content) };
-      if (sameNote(merged, stored)) {
-        // Nothing new — just keep it alive.
-        await Promise.all([redis.expire(dataKey(id), TTL_S), redis.expire(tsKey(id), TTL_S)]);
-        return NextResponse.json({ ok: true, ts: stored.ts ?? 0, upToDate: sameNote(merged, incoming) });
+    // The stored body is only needed when it may win, or when this version has
+    // Q&A ✓ to merge per question. Otherwise the newer version is written as is.
+    const needBody = !meta || incoming.updatedAt < meta.u || incoming.content.includes('data-pairs');
+    if (needBody) {
+      const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
+      if (stored) {
+        const [win, lose] = incoming.updatedAt >= stored.updatedAt ? [incoming, stored] : [stored, incoming];
+        merged = { ...win, content: overlayQaChecks(win.content, lose.content) };
+        if (sameNote(merged, stored)) {
+          const ts = stored.ts ?? meta?.ts ?? 0;
+          // Nothing new. Remember its digest so the next push skips the read
+          // (same TTL as the body, so the digest never outlives it).
+          const p = redis.pipeline();
+          p.expire(dataKey(id), TTL_S);
+          p.expire(tsKey(id), TTL_S);
+          p.set(metaKey(id), { u: stored.updatedAt, d: digestNote(stored), ts }, { ex: TTL_S });
+          await p.exec();
+          return NextResponse.json({ ok: true, ts, upToDate: sameNote(merged, incoming) });
+        }
       }
     }
     const ts = Date.now();
     const packed = packForStore({ ...merged, ts });
     // Upstash refuses requests over ~1 MB (image-heavy memos).
     if (packed.length > MAX_PACKED) return NextResponse.json({ error: 'note too large' }, { status: 413 });
-    await Promise.all([
-      redis.set(dataKey(id), packed, { ex: TTL_S }),
-      redis.set(tsKey(id), ts, { ex: TTL_S }),
-    ]);
+    // The ts last: a reader that sees it finds the body already there.
+    const p = redis.pipeline();
+    p.set(dataKey(id), packed, { ex: TTL_S });
+    p.set(metaKey(id), { u: merged.updatedAt, d: digestNote(merged), ts }, { ex: TTL_S });
+    p.set(tsKey(id), ts, { ex: TTL_S });
+    await p.exec();
     return NextResponse.json({ ok: true, ts, upToDate: sameNote(merged, incoming) });
   } catch (e) {
     return storageError(e);

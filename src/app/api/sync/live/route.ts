@@ -1,24 +1,31 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { mergeSnapshots, snapshotsEqual, stampSnapshot, snapshotSince, stripStamps, type SyncSnapshot } from '@/lib/syncMerge';
-import { packForStore, unpackFromStore, getRedis } from '@/lib/syncStore';
+import type { SyncSnapshot } from '@/lib/syncMerge';
+import { getRedis } from '@/lib/syncStore';
+import { pushLive, pullLive } from '@/lib/liveStore';
 
-const TTL_S    = 30 * 24 * 3600; // 30 days
 const MAX_SIZE = 8 * 1024 * 1024; // 8 MB
 
 function sanitizeKey(k: string): string {
   return (k ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32).toLowerCase();
 }
 
-// POST /api/sync/live — push snapshot from a device.
-// The incoming snapshot is MERGED into the stored one (per-record
-// last-write-wins) rather than overwriting it, so concurrent creations and
-// deletions from another device are never lost.
+// The store said no (plan limits, missing configuration, network…): say why.
+function storageError(e: unknown) {
+  const detail = e instanceof Error ? e.message : String(e);
+  console.error('live sync storage error:', detail);
+  return NextResponse.json({ error: 'storage', detail: detail.slice(0, 300) }, { status: 503 });
+}
+
+// POST /api/sync/live — push records from a device.
+// The incoming records are MERGED into the stored ones (per-record
+// last-write-wins) rather than overwriting them, so concurrent creations and
+// deletions from another device are never lost. Only the records that differ
+// from what is stored are read from and written to Redis (lib/liveStore.ts).
 //
-// Note: we use a simple read-merge-write instead of a Lua CAS script because
-// Upstash restricts EVAL on many plans. Data safety comes from the per-record
-// LWW merge (largest updatedAt wins), not from atomic CAS. In the rare case
-// of a true concurrent push the next poll/push cycle reconciles any gap.
+// Note: a simple read-merge-write instead of a Lua CAS script, because Upstash
+// restricts EVAL on many plans. Data safety comes from the per-record LWW merge
+// (largest updatedAt wins), not from atomic CAS.
 export async function POST(req: NextRequest) {
   const body = await req.text();
   if (body.length > MAX_SIZE) {
@@ -35,69 +42,31 @@ export async function POST(req: NextRequest) {
 
   // Newer clients push only the records that changed (lib/liveSync.ts) — the
   // merge treats a missing record as "no news", never as a deletion.
-  const incoming = stripStamps((parsed.snapshot ?? {}) as SyncSnapshot);
+  const snapshot = (parsed.snapshot ?? {}) as SyncSnapshot;
   // The stored ts the device had already pulled (its `since`), if it says.
   const since = typeof parsed.since === 'number' ? parsed.since : -1;
-  const dataKey = `lily:live:${key}:data`;
-  const tsKey   = `lily:live:${key}:ts`;
 
-  // Read stored snapshot and merge.
-  let base: SyncSnapshot = {};
-  let baseTs = 0;
   try {
-    const stored = unpackFromStore<SyncSnapshot & { ts?: number }>(await (await getRedis()).get(dataKey));
-    if (stored) {
-      baseTs = Number(stored.ts) || 0;
-      const { ts: _drop, ...rest } = stored; // eslint-disable-line @typescript-eslint/no-unused-vars
-      base = rest as SyncSnapshot;
-    }
-  } catch { /* corrupt or missing — start from incoming only */ }
-
-  const merged = mergeSnapshots(base, incoming);
-
-  // Nothing new for the server → skip the (full-size) write entirely.
-  if (baseTs && snapshotsEqual(merged, mergeSnapshots({}, base))) {
-    // Refresh the TTL only (no data transfer) so an active key never expires.
-    await Promise.all([(await getRedis()).expire(dataKey, TTL_S), (await getRedis()).expire(tsKey, TTL_S)]);
-    // Already pulled everything stored → nothing to download.
-    const upToDate = baseTs <= since || snapshotsEqual(merged, mergeSnapshots({}, incoming));
-    return NextResponse.json({ ok: true, ts: baseTs, upToDate });
+    const { ts, upToDate } = await pushLive(await getRedis(), key, snapshot, since);
+    return NextResponse.json({ ok: true, ts, upToDate });
+  } catch (e) {
+    return storageError(e);
   }
-
-  const ts = Math.max(Date.now(), baseTs + 1);
-  const { snapshot: stamped, foreign } = stampSnapshot(merged, base, incoming, baseTs, ts);
-  // Did the stored copy hold anything this device doesn't have? If not, the
-  // device needn't download the snapshot it just pushed. A device that had
-  // pulled up to baseTs holds everything that was stored, so only records the
-  // merge itself produced (`foreign`) would be news to it.
-  const upToDate = (baseTs <= since && !foreign) || snapshotsEqual(merged, mergeSnapshots({}, incoming));
-  // Stored gzip-compressed (see syncStore.ts) to cut Upstash bandwidth.
-  await Promise.all([
-    (await getRedis()).set(dataKey, packForStore({ ...stamped, ts }), { ex: TTL_S }),
-    (await getRedis()).set(tsKey, ts,      { ex: TTL_S }),
-  ]);
-
-  return NextResponse.json({ ok: true, ts, upToDate });
 }
 
-// GET /api/sync/live?key=...&since=... — poll for newer snapshot
+// GET /api/sync/live?key=...&since=... — the records changed after `since`.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const key   = sanitizeKey(searchParams.get('key') ?? '');
-  const since = Number(searchParams.get('since') ?? 0);
+  const since = Number(searchParams.get('since') ?? 0) || 0;
 
   if (!key) return NextResponse.json({ error: 'invalid key' }, { status: 400 });
 
-  const ts = await (await getRedis()).get<number>(`lily:live:${key}:ts`);
-  if (!ts || ts <= since) return NextResponse.json({ changed: false });
-
-  const stored = unpackFromStore<SyncSnapshot>(await (await getRedis()).get(`lily:live:${key}:data`));
-  if (!stored) return NextResponse.json({ changed: false });
-  // Report the ts written WITH this data, not the separate ts key: the two are
-  // set in parallel, and a newer ts paired with older data would make the
-  // device skip records it never received.
-  const dataTs = typeof stored.ts === 'number' ? stored.ts : ts;
-
-  // Only the records stamped after `since` — not the whole snapshot.
-  return NextResponse.json({ changed: true, ts: dataTs, snapshot: { ...snapshotSince(stored, since), ts: dataTs } });
+  try {
+    const out = await pullLive(await getRedis(), key, since);
+    if (!out) return NextResponse.json({ changed: false });
+    return NextResponse.json({ changed: true, ts: out.ts, snapshot: { ...out.snapshot, ts: out.ts } });
+  } catch (e) {
+    return storageError(e);
+  }
 }
