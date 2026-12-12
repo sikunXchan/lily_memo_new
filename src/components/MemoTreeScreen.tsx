@@ -7,7 +7,9 @@ import {
   ArrowLeft, Plus, Search, ChevronRight, Folder, FolderPlus, Check, X, Pencil, Pin, Link2, Users,
   MoreHorizontal, Trash2,
 } from 'lucide-react';
-import { db, newSyncId } from '@/lib/db';
+import { db, newSyncId, deleteFolderKeepNotes } from '@/lib/db';
+import { withDb } from '@/lib/dbHealth';
+import { askConfirm } from '@/lib/confirm';
 import { confirmAndDeleteNote } from '@/lib/noteDelete';
 import type { Folder as FolderType, Note } from '@/lib/db';
 import { useT, translate } from '@/lib/i18n';
@@ -215,6 +217,17 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
     setRenameValue('');
   }, [renamingFolder, renameValue]);
 
+  // The memos inside stay (moved to フォルダなし); delete them one by one if needed.
+  const deleteFolder = async (f: FolderType) => {
+    if (f.id == null) return;
+    const count = notes.filter(n => n.folderId === f.id).length;
+    const msg = count > 0
+      ? t('フォルダ「{name}」を削除しますか？中のメモ{n}件は「フォルダなし」に移ります。', { name: f.name, n: count })
+      : t('フォルダ「{name}」を削除しますか？', { name: f.name });
+    if (!(await askConfirm(msg, t('削除'), true))) return;
+    await withDb(() => deleteFolderKeepNotes(f.id!));
+  };
+
   const openNewFolder = () => {
     setShowNewFolder(true);
     setTimeout(() => nameInputRef.current?.focus(), 50);
@@ -225,9 +238,11 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
     setNewFolderName('');
   };
 
+  // A memo whose folder was deleted (e.g. on another device) still shows here.
+  const folderIds = new Set(folders.map(f => f.id));
   const looseNotes = searchQuery
     ? notes
-    : notes.filter(n => !n.folderId && !n.pinned);
+    : notes.filter(n => (!n.folderId || !folderIds.has(n.folderId)) && !n.pinned);
 
   return (
     <div
@@ -360,6 +375,14 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack, onOpenSearch }:
                     title={t('名前を変更')}
                   >
                     <Pencil size={14} color="#c7b8be" />
+                  </button>
+                  <button
+                    className="mt-frename-btn"
+                    onClick={e => { e.stopPropagation(); void deleteFolder(f); }}
+                    title={t('フォルダを削除')}
+                    aria-label={t('フォルダを削除')}
+                  >
+                    <Trash2 size={14} color="#c7b8be" />
                   </button>
                   <span className="mt-fcount">{folderNotes.length}</span>
                 </button>

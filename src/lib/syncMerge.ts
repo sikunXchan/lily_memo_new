@@ -231,10 +231,32 @@ export function mergeSnapshots(base: SyncSnapshot, incoming: SyncSnapshot): Sync
   };
 }
 
+// The identity each table's records are merged by — the same keys
+// mergeSnapshots uses. The server stores one Redis hash field per record under
+// this key (lib/liveStore.ts), so it must stay in step with mergeSnapshots.
+const byCreatedAt = (r: Rec) => (r.createdAt != null ? String(r.createdAt) : null);
+const bySyncId = (r: Rec) => str(r.syncId);
+export const TABLE_KEYS: Record<string, (r: Rec) => string | null> = {
+  notes: bySyncId,
+  folders: bySyncId,
+  studySessions: sessionKey,
+  studyCategories: categoryKey,
+  todos: byCreatedAt,
+  todoGroups: bySyncId,
+  savedChats: byCreatedAt,
+  problemSets: byCreatedAt,
+  diaries: r => str(r.date),
+  lessonSessions: byCreatedAt,
+  diagramSets: byCreatedAt,
+  exams: r => `${str(r.name) ?? ''}|${str(r.examDate) ?? ''}`,
+  scheduleDays: r => str(r.date),
+  earnedBadges: r => str(r.badgeId),
+};
+
 // Order-independent JSON for comparing records. `_st` (the server's per-record
 // stamp, see stampSnapshot) is bookkeeping, not data, so it never makes two
 // records differ.
-function stableStringify(v: unknown): string {
+export function stableStringify(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
@@ -244,38 +266,14 @@ function stableStringify(v: unknown): string {
   return JSON.stringify(v) ?? 'null';
 }
 
-// True when two snapshots hold the same data, ignoring `ts`, key order and the
-// order of records inside each table. Used by the sync API to skip writes that
-// change nothing and to tell a device it already has everything it pushed.
-export function snapshotsEqual(a: SyncSnapshot, b: SyncSnapshot): boolean {
-  const A = (a ?? {}) as Record<string, unknown>;
-  const B = (b ?? {}) as Record<string, unknown>;
-  const keys = new Set([...Object.keys(A), ...Object.keys(B)]);
-  keys.delete('ts');
-  for (const k of keys) {
-    const x = A[k];
-    const y = B[k];
-    if (Array.isArray(x) || Array.isArray(y)) {
-      const xs = (Array.isArray(x) ? x : []).map(stableStringify).sort();
-      const ys = (Array.isArray(y) ? y : []).map(stableStringify).sort();
-      if (xs.length !== ys.length) return false;
-      for (let i = 0; i < xs.length; i++) if (xs[i] !== ys[i]) return false;
-    } else if (stableStringify(x) !== stableStringify(y)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // ── Per-record server stamps (delta pull) ────────────────────────
-// Every record the server stores carries `_st`: the server time of the write
-// that last changed it. A device polling with `since` then gets only the
-// records stamped after it, instead of the whole snapshot (images and all) on
-// every change — that full download was most of the app's Vercel traffic.
-// `_st` is server-side only: the GET route strips it before answering.
+// The server keeps, per record, the time of the write that last changed it
+// (`_st`, see lib/liveStore.ts), so a device polling with `since` gets only
+// the records changed after it. It is the server's to set: never stored from
+// a client and never compared as data.
 const ST = '_st';
 
-function isRecArray(v: unknown): v is Rec[] {
+export function isRecArray(v: unknown): v is Rec[] {
   return Array.isArray(v) && v.every(r => r != null && typeof r === 'object' && !Array.isArray(r));
 }
 
@@ -290,63 +288,6 @@ export function stripStamps(snap: SyncSnapshot): SyncSnapshot {
   const out: SyncSnapshot = { ...snap };
   for (const [k, v] of Object.entries(out)) {
     if (isRecArray(v)) out[k] = v.map(withoutSt);
-  }
-  return out;
-}
-
-/**
- * Stamp the records of a freshly merged snapshot. A record kept from `base`
- * as-is keeps its stamp (or gets `baseTs` if it predates stamping — it was
- * stored no later than that); anything new or changed gets `ts`.
- * `foreign` is true when a changed record is not exactly what `incoming`
- * sent — the pushing device lacks it (e.g. Q&A ✓ merged in from the base).
- */
-export function stampSnapshot(
-  merged: SyncSnapshot, base: SyncSnapshot, incoming: SyncSnapshot, baseTs: number, ts: number,
-): { snapshot: SyncSnapshot; foreign: boolean } {
-  const out: SyncSnapshot = { ...merged };
-  let foreign = false;
-  for (const [k, v] of Object.entries(merged)) {
-    if (!isRecArray(v)) continue;
-    const baseArr = isRecArray(base[k]) ? (base[k] as Rec[]) : [];
-    const incArr  = isRecArray(incoming[k]) ? (incoming[k] as Rec[]) : [];
-    const baseRefs = new Set(baseArr);
-    const incRefs  = new Set(incArr);
-    let baseStrs: Set<string> | null = null;
-    let incStrs:  Set<string> | null = null;
-    out[k] = v.map(r => {
-      if (baseRefs.has(r)) return ST in r ? r : { ...r, [ST]: baseTs };
-      // Rebuilt but identical (badges are re-created on every merge).
-      const str = stableStringify(r);
-      baseStrs ??= new Set(baseArr.map(stableStringify));
-      if (baseStrs.has(str)) {
-        const same = baseArr.find(b => stableStringify(b) === str)!;
-        return { ...withoutSt(r), [ST]: num(same[ST]) || baseTs };
-      }
-      if (!incRefs.has(r)) {
-        incStrs ??= new Set(incArr.map(stableStringify));
-        if (!incStrs.has(str)) foreign = true;
-      }
-      return { ...withoutSt(r), [ST]: ts };
-    });
-  }
-  return { snapshot: out, foreign };
-}
-
-/**
- * The part of a stored snapshot a device polling with `since` lacks: records
- * stamped after `since` (unstamped ones are sent too, to be safe), plus the
- * small non-table fields. `_st` is removed from what goes out.
- */
-export function snapshotSince(stored: SyncSnapshot, since: number): SyncSnapshot {
-  const out: SyncSnapshot = {};
-  for (const [k, v] of Object.entries(stored)) {
-    if (k === 'ts') continue;
-    if (isRecArray(v)) {
-      out[k] = v.filter(r => since <= 0 || !(ST in r) || num(r[ST]) > since).map(withoutSt);
-    } else {
-      out[k] = v;
-    }
   }
   return out;
 }
