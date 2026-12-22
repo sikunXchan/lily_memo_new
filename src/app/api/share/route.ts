@@ -71,8 +71,8 @@ export async function POST(req: NextRequest) {
 
     let merged: SharedNote = incoming;
     // The stored body is only needed when it may win, or when this version has
-    // Q&A ✓ to merge per question. Otherwise the newer version is written as is.
-    const needBody = !meta || incoming.updatedAt < meta.u || incoming.content.includes('data-pairs');
+    // Q&A ✓ / HTML-block data to merge per item. Otherwise the newer version is written as is.
+    const needBody = !meta || incoming.updatedAt < meta.u || incoming.content.includes('data-pairs') || incoming.content.includes('data-app-store');
     if (needBody) {
       const stored = unpackFromStore<SharedNote & { ts?: number }>(await redis.get(dataKey(id)));
       if (stored) {

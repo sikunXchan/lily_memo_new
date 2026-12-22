@@ -1250,6 +1250,18 @@ const EN: Record<string, string> = {
   "共有に使うサーバーの利用上限に達しています。しばらくしてから試してね。": "The sharing server has reached its usage limit. Please try again later.",
   "共有リンクを作れませんでした。": "Couldn't create a share link.",
   "上（なければ左）に並んだ数を計算します。セルに =B2*C2 や =SUM(B2:B5) と書いても計算できます。列は A, B, C…、行は上から 1, 2, 3…": "Calculates the numbers above (or to the left). You can also type a formula such as =B2*C2 or =SUM(B2:B5) in a cell. Columns are A, B, C…, rows 1, 2, 3… from the top.",
+  "HTMLブロック": "HTML block",
+  "再読み込み": "Reload",
+  "実行する": "Run",
+  "前回このHTMLを開いたときに止まったため、実行していません。": "This HTML froze the last time it was opened, so it was not started.",
+  "保存できるデータの上限を超えました": "The saved data is over the size limit",
+  "記録を保存できませんでした": "Couldn't save the record",
+  "ひな形を選ぶか、「コードを編集」で自分のHTMLを書いてください。": "Pick a template, or tap “Edit code” to write your own HTML.",
+  "まだ何も書かれていません": "Nothing written yet",
+  "薬の記録（朝・昼・晩）": "Medicine log (morning / noon / night)",
+  "毎日のチェック（JSなし）": "Daily checks (no JS)",
+  "入力欄に data-save=\"名前\" を付けると、入力やチェックがメモに保存されます（data-daily も付けると毎日リセット）。JSからは lily.get(名前) / lily.set(名前, 値) か localStorage が使えます。": "Add data-save=\"name\" to an input and its value is saved in the memo (add data-daily to reset it every day). From JS, use lily.get(name) / lily.set(name, value) or localStorage.",
+  "エラー": "Error",
 };
 
 export function translate(
