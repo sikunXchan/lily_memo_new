@@ -3,6 +3,9 @@ import { ReactNodeViewRenderer } from '@tiptap/react';
 import dynamic from 'next/dynamic';
 import { TextStyle } from '@tiptap/extension-text-style';
 import Highlight from '@tiptap/extension-highlight';
+import { Plugin } from '@tiptap/pm/state';
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
+import { newAppId, parseAppCode, parseAppStore, safeJson } from './htmlAppState';
 import { TEXT_COLOR_BY_KEY, HIGHLIGHT_COLOR_BY_KEY } from './memoColors';
 
 const MermaidComponent = dynamic(() => import('@/components/MermaidComponent'), { ssr: false });
@@ -12,6 +15,7 @@ const ResizableImageComponent = dynamic(() => import('@/components/ResizableImag
 const GeometryComponent = dynamic(() => import('@/components/GeometryComponent'), { ssr: false });
 const IllustComponent = dynamic(() => import('@/components/IllustComponent'), { ssr: false });
 const HandwritingBlockComponent = dynamic(() => import('@/components/HandwritingBlock'), { ssr: false });
+const HtmlAppComponent = dynamic(() => import('@/components/HtmlAppComponent'), { ssr: false });
 const MathComponent = dynamic(() => import('@/components/MathComponent'), { ssr: false });
 
 export const MermaidExtension = Node.create({
@@ -201,6 +205,65 @@ export const IllustExtension = Node.create({
   },
   addNodeView() {
     return ReactNodeViewRenderer(IllustComponent);
+  },
+});
+
+// ユーザーや Lily が書いた HTML/CSS/JS を動かすブロック（lib/htmlApp.ts）。
+// store はそのページが保存したデータ（薬のチェックなど）で、メモと一緒に同期される。
+export const HtmlAppExtension = Node.create({
+  name: 'htmlApp',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      appId: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-app-id') || '',
+        renderHTML: (attributes) => ({ 'data-app-id': attributes.appId || '' }),
+      },
+      code: {
+        default: '',
+        parseHTML: (element) => parseAppCode(element.getAttribute('data-app-code')),
+        renderHTML: (attributes) => ({ 'data-app-code': safeJson(attributes.code || '') }),
+      },
+      store: {
+        default: {},
+        parseHTML: (element) => parseAppStore(element.getAttribute('data-app-store')),
+        renderHTML: (attributes) => ({ 'data-app-store': safeJson(attributes.store || {}) }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'div[data-type="html-app"]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-type': 'html-app' })];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(HtmlAppComponent);
+  },
+  // A pasted copy is a block of its own: with the same id, the records of the
+  // two would be merged into each other on sync.
+  addProseMirrorPlugins() {
+    const { type } = this;
+    const renew = (fragment: Fragment): Fragment => {
+      const out: PMNode[] = [];
+      fragment.forEach(n => out.push(
+        n.type === type ? type.create({ ...n.attrs, appId: newAppId() }, null, n.marks) : n.copy(renew(n.content)),
+      ));
+      return Fragment.from(out);
+    };
+    const has = (slice: Slice) => {
+      let found = false;
+      slice.content.descendants(n => { found ||= n.type === type; return !found; });
+      return found;
+    };
+    return [new Plugin({
+      props: {
+        transformPasted: slice => (has(slice) ? new Slice(renew(slice.content), slice.openStart, slice.openEnd) : slice),
+      },
+    })];
   },
 });
 

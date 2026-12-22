@@ -681,15 +681,37 @@ ID:15 のメモに追記する例（「監査の種類も追記して」と頼�
 - **外部監査**: 独立した第三者（外部監査人）が行う
 \`\`\``;
 
+// Interactive HTML/CSS/JS blocks in memos (lib/htmlApp.ts).
+const HTML_APP_DETAIL = `【メモの中で動く HTML (htmlapp) の書き方】
+メモ本文に ~~~htmlapp … ~~~ フェンスを書くと、その HTML/CSS/JS がメモの中で動く。記録・チェック・カウンター・計算機など、押したり入力したりするものに使う。必ずメモのブロック（memo_create / memo_append / memo_overwrite）の本文に入れる（チャットの返答に直接書いても動かない）。
+- 保存: data-save="名前" を付けた input / select / textarea は JS なしで自動保存される。data-daily も付けると日ごとに別の記録になり、毎日リセットされる。
+- JS からの保存: lily.get(名前, 初期値) / lily.set(名前, 値) / lily.remove(名前) / lily.all()。localStorage も同じ保存先として使える。lily.today() は今日の日付 "2026-01-31"、lily.today(-1) は昨日。lily.onChange(関数) は他の端末で記録が変わった時・日付が変わった時に呼ばれるので、描き直しに使う。
+- 日ごとの記録は名前に lily.today() を入れて分ける。
+- 色は var(--primary) / var(--border) / var(--foreground) / var(--background) / var(--accent) を使い、アプリに合わせた簡素な見た目にする（グラデーション・絵文字・派手な影は使わない）。スマホの幅で、指で押しやすい大きさにする。
+- 高さは中身に合わせて自動で伸びる。height:100vh は使わない。
+- このブロックからメモの他の部分やアプリのデータは操作できない。できると言わない。
+- コードの中に \`\`\` と ~~~ を書かない。
+- 既存のブロックを直す時は、メモに書かれている ~~~htmlapp id=… の行をそのまま残す（記録が引き継がれる）。保存に使っている名前も変えない。
+
+例:
+\`\`\`memo_create
+@@memo_create:毎日の記録
+~~~htmlapp
+<label><input type="checkbox" data-save="運動" data-daily> 運動した</label>
+~~~
+\`\`\``;
+
 export const ADDON_MENU: AddonMenuItem[] = [
   ...DIAGRAM_MENU,
   { key: 'memo_edit', label: 'メモの新規作成・上書き・追記・保存（「メモにして」「保存して」「まとめて」「書き換えて」「追記して」等）' },
+  { key: 'html_app', label: 'メモの中で動く・操作できるもの（HTML/CSS/JS、薬や習慣を毎日チェックする記録表、カウンター、タイマー、計算機など）を作る・直す' },
 ];
 
 const ADDON_DETAIL: Record<string, string> = {
   ...DIAGRAM_DETAIL,
   illust: ILLUST_ADDON_DETAIL,
   memo_edit: MEMO_EDIT_DETAIL,
+  html_app: HTML_APP_DETAIL,
 };
 
 // Assembles the system-prompt addon for the capabilities the classifier
@@ -697,6 +719,8 @@ const ADDON_DETAIL: Record<string, string> = {
 // the classifier's judgement that none is needed).
 export function buildPromptAddons(keys: string[]): string {
   const valid = keys.filter(k => ADDON_DETAIL[k]);
+  // An HTML block only works inside a memo, so its rules need the memo ones too.
+  if (valid.includes('html_app') && !valid.includes('memo_edit')) valid.unshift('memo_edit');
   if (valid.length === 0) return '';
   const needsMermaidCore = valid.some(k => MERMAID_KEYS.has(k));
   const parts = [needsMermaidCore ? MERMAID_CORE : '', ...valid.map(k => ADDON_DETAIL[k])];

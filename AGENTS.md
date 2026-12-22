@@ -44,6 +44,10 @@ Lily がメモに書ける Markdown を TipTap 用 HTML に変換する。数式
 
 表のセルは Excel のような式（`=SUM(B2:B4)`、`=B2*C2` など。列 A,B,C…／行は見出し行が 1）を書ける。計算は `src/lib/sheetFormula.ts`（純関数）、表示は `src/lib/tableFormula.ts` の Decoration で、**保存される HTML は式のまま**（カーソルが無いセルだけ結果を見せる）。書式バーの表の段から 計算（合計・平均…）と 昇順/降順 の並べ替えを使う。行・列の追加/削除は `changeTableStructure()` を通すこと（Excel と同じく式の参照をずらし、合計行のすぐ上に足した行は範囲に含める）。表は NodeView `src/lib/tableView.ts`（`ZoomableTableView`）で `.tableWrapper` の中に描かれ、横スクロールと二本指ピンチでの表だけの拡大縮小ができる。枠と倍率は画面上だけのもので、保存される HTML には入らない。
 
+### HTML ブロック — `src/lib/htmlApp.ts` / `src/components/HtmlAppComponent.tsx`
+
+挿入シートの「HTML」、または Lily が書く `~~~htmlapp` フェンスで、メモの中で HTML/CSS/JS を動かせる（薬の記録など）。メモは共有・同期されるのでコードは他人が書いたものかもしれない。**iframe の `sandbox` に `allow-same-origin` を足さないこと**（アプリの IndexedDB や API キーに触れるようになる）。中のページは保存領域を持たないので、`lily.get/set`・差し替えた `localStorage`・`data-save` 属性の値を postMessage で受け取り、ブロックの `data-app-store`（`{キー: [値, 保存時刻]}`）としてメモの HTML に保存する。同期で2つの版が出会ったときはキーごとに新しい方を取る（`src/lib/htmlAppState.ts`、`overlayQaChecks()` と `noteMerge.ts` から呼ばれる）。ブロックは `data-app-id` で対応づけ、貼り付けたコピーには新しい ID を振る。記録の保存は「元に戻す」の履歴に入れない。
+
 ## 学習レベルの段位 — `src/lib/level.ts`
 
 レベルは累計学習時間だけで決まる（`0.03 × (level-1)²` 時間）。トロフィーの段位は

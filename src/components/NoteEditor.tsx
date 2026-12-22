@@ -19,6 +19,7 @@ import { Color } from '@tiptap/extension-color';
 import { common, createLowlight } from 'lowlight';
 import { useEffect, useState, useRef, useCallback, Component, type CSSProperties, type ErrorInfo, type ReactNode } from 'react';
 import { db, type Note, type HandwritingDoc, parseHandwriting, serializeHandwriting, EMPTY_HANDWRITING } from '@/lib/db';
+import { newAppId } from '@/lib/htmlAppState';
 import { confirmAndDeleteNote } from '@/lib/noteDelete';
 import {
   ArrowLeft, Trash2,
@@ -26,7 +27,7 @@ import {
   GitBranch, X, Pencil, FolderInput, Check,
   Undo, Redo, Image as ImageIcon, Loader2, BookOpen, Compass,
   Search, ChevronUp, ChevronDown, SquareCheck, Plus, Table2,
-  Baseline, Highlighter, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
+  Baseline, Highlighter, AppWindow, HelpCircle, Heading, List, ListOrdered, IndentDecrease, IndentIncrease, Network, Users,
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   ArrowRightToLine, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart,
   Sigma, ArrowUpNarrowWide, ArrowDownWideNarrow, MoreHorizontal,
@@ -36,7 +37,7 @@ import HandwritingCanvas from './HandwritingCanvas';
 import IllustInsertSheet from './IllustInsertSheet';
 import ShareNoteSheet from './ShareNoteSheet';
 
-import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, IllustExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
+import { MermaidExtension, ChartExtension, QAExtension, GeometryExtension, IllustExtension, HtmlAppExtension, HandwritingExtension, MathInlineExtension, MathBlockExtension } from '@/lib/extensions';
 import { Table } from '@tiptap/extension-table';
 import { TableRow } from '@tiptap/extension-table-row';
 import { TableHeader } from '@tiptap/extension-table-header';
@@ -238,6 +239,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
       QAExtension,
       GeometryExtension,
       IllustExtension,
+      HtmlAppExtension,
       HandwritingExtension,
       MathInlineExtension,
       MathBlockExtension,
@@ -330,8 +332,20 @@ const searchInputRef = useRef<HTMLInputElement>(null);
         void persistContent(noteId, editor.getHTML());
       }, 0);
     };
+    // HTML ブロックの記録（HtmlAppComponent）。操作していなくても飛んでくるので、
+    // 別のメモを読み込んでいる最中に前のメモの本文を保存しないようにする。
+    const onAppSaved = () => {
+      const id = noteIdRef.current;
+      if (!editor || !id || isLoadingContentRef.current) return;
+      if (saveTimeoutRef.current) { clearTimeout(saveTimeoutRef.current); saveTimeoutRef.current = null; }
+      void persistContent(id, editor.getHTML()).finally(() => setIsSaving(false));
+    };
     window.addEventListener('qa-checkbox-toggled', handler);
-    return () => window.removeEventListener('qa-checkbox-toggled', handler);
+    window.addEventListener('html-app-saved', onAppSaved);
+    return () => {
+      window.removeEventListener('qa-checkbox-toggled', handler);
+      window.removeEventListener('html-app-saved', onAppSaved);
+    };
   }, [editor]);
 
   // sikun の「問題」モードとの橋渡し。開いているメモはエディタが内容を持って
@@ -907,6 +921,10 @@ const searchInputRef = useRef<HTMLInputElement>(null);
   };
 
 
+  const insertHtmlApp = () => {
+    insertWithoutFocus({ type: 'htmlApp', attrs: { appId: newAppId(), code: '', store: {} } });
+  };
+
   const insertGeometry = () => {
     insertWithoutFocus({
       type: 'geometry',
@@ -1199,6 +1217,7 @@ const searchInputRef = useRef<HTMLInputElement>(null);
                         <button className="insert-sheet-item" onClick={() => { insertMath(); setShowInsertMenu(false); }}><span className="insert-math-glyph" aria-hidden>√x</span><span>{t('数式')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { insertHandwriting(); setShowInsertMenu(false); }}><Pencil size={22} /><span>{t('手書き')}</span></button>
                         <button className="insert-sheet-item" onClick={() => { editor.chain().focus().toggleCodeBlock().run(); setShowInsertMenu(false); }}><Binary size={22} /><span>{t('コード')}</span></button>
+                        <button className="insert-sheet-item" onClick={() => { insertHtmlApp(); setShowInsertMenu(false); }}><AppWindow size={22} /><span>HTML</span></button>
                         <button className="insert-sheet-item" onClick={() => { setShowInsertMenu(false); setShowMdHelp(true); }}><HelpCircle size={22} /><span>{t('記法ヘルプ')}</span></button>
                       </div>
                     </div>

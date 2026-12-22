@@ -4,6 +4,8 @@
 // attributes — so Lily can actually read diagrams, graphs and quizzes
 // that already exist inside a memo.
 
+import { parseAppCode, parseAppStore } from './htmlAppState';
+
 function fallbackStrip(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
@@ -14,7 +16,9 @@ function fallbackStrip(html: string): string {
 
 // excludeChecked: drop Q&A pairs and task items the user has already ticked
 // (used by sikun's quiz so it only asks about what is still unlearned).
-export function noteHtmlToText(html: string, excludeChecked = false): string {
+// withAppCode: include the source of HTML blocks (for Lily, who can rewrite them);
+// otherwise only their visible text and saved records are given.
+export function noteHtmlToText(html: string, excludeChecked = false, withAppCode = false): string {
   if (!html) return '';
   if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
     return fallbackStrip(html);
@@ -62,6 +66,23 @@ export function noteHtmlToText(html: string, excludeChecked = false): string {
       text = `${spec.title ?? ''}\n登場するもの: ${nodes}\n${edges}`;
     } catch { /* unreadable spec */ }
     el.replaceWith(doc.createTextNode(`\n[イラスト図解]\n${text}\n`));
+  });
+
+  doc.querySelectorAll('div[data-type="html-app"]').forEach(el => {
+    const code = parseAppCode(el.getAttribute('data-app-code'));
+    const records = Object.entries(parseAppStore(el.getAttribute('data-app-store')))
+      .filter(([, [v]]) => v !== null)
+      .map(([k, [v]]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+      .join('\n');
+    let shown: string;
+    if (withAppCode) {
+      shown = `~~~htmlapp id=${el.getAttribute('data-app-id') || ''}\n${code}\n~~~`;
+    } else {
+      const page = new DOMParser().parseFromString(code, 'text/html');
+      page.querySelectorAll('script, style').forEach(s => s.remove());
+      shown = (page.body.textContent || '').trim();
+    }
+    el.replaceWith(doc.createTextNode(`\n[HTMLブロック]\n${shown}\n${records ? `[保存された記録]\n${records}\n` : ''}`));
   });
 
   doc.querySelectorAll('div[data-type="qa"]').forEach(el => {

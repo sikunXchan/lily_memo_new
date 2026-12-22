@@ -41,6 +41,7 @@ import { renderPdfAsImages } from '@/lib/pdfToImages';
 import { parseGeometry, renderGeometrySvg } from '@/lib/geometry';
 import { illustSvg, illustTitle, inlineIllustSheets } from '@/lib/illustGen';
 import { renderRich } from '@/lib/richText';
+import { carryHtmlAppStores } from '@/lib/htmlAppState';
 import { markdownToTiptapHtml } from '@/lib/markdownToTiptap';
 import { sanitizeMindmap, recoverMermaid } from '@/lib/mermaidSanitize';
 import {
@@ -618,7 +619,7 @@ function buildSystemPrompt(contextNotes: Note[], activeSkill?: Skill | null): st
     : 3000;
   const context = contextNotes
     .map(n => {
-      const full = noteHtmlToText(n.content || '');
+      const full = noteHtmlToText(n.content || '', false, true);
       const body = full.length > perNoteCap
         ? `${full.slice(0, perNoteCap)}\n…(以下 ${full.length - perNoteCap} 文字省略)`
         : full;
@@ -967,7 +968,8 @@ function MemoPermissionModal({
           const targetNote = await db.notes.get(targetId);
           await db.notes.update(targetId, { content: (targetNote?.content || '') + newHtml, updatedAt: Date.now() });
         } else {
-          await db.notes.update(targetId, { content: newHtml, updatedAt: Date.now() });
+          const old = await db.notes.get(targetId);
+          await db.notes.update(targetId, { content: carryHtmlAppStores(newHtml, old?.content), updatedAt: Date.now() });
         }
       }
       setStatus('done');

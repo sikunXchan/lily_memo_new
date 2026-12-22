@@ -10,6 +10,7 @@
 
 import { marked } from 'marked';
 import { TEXT_COLOR_BY_KEY, HIGHLIGHT_COLOR_BY_KEY } from './memoColors';
+import { htmlAppDiv } from './htmlAppState';
 import { autoColorChart } from './chartColors';
 
 marked.use({ breaks: true, gfm: true });
@@ -42,7 +43,7 @@ function convertTaskLists(html: string): string {
 // A fenced block inside a memo body becomes either an embedded interactive
 // node (mermaid / chart / geometry — same markup the chat insert-buttons
 // write, so lib/extensions.ts picks them up) or a plain code block.
-function fenceToHtml(lang: string, code: string): string {
+function fenceToHtml(lang: string, code: string, info = ''): string {
   const body = code.replace(/\n$/, '');
   if (lang === 'mermaid') {
     return `<div content="${escAttr(body)}" width="100%" data-type="mermaid"></div>`;
@@ -62,6 +63,10 @@ function fenceToHtml(lang: string, code: string): string {
   if (lang === 'illust') {
     return `<div data-type="illust" data-code="${escAttr(body)}"></div>`;
   }
+  if (lang === 'htmlapp') {
+    // `~~~htmlapp id=…` = a block the memo already has (keeps its records).
+    return htmlAppDiv(body, info.match(/\bid=([a-z0-9]+)/)?.[1]);
+  }
   const cls = lang ? ` class="language-${lang.replace(/[^a-zA-Z0-9_-]/g, '')}"` : '';
   return `<pre><code${cls}>${escHtml(body)}</code></pre>`;
 }
@@ -80,8 +85,8 @@ export function markdownToTiptapHtml(src: string): string {
   // 1. Protect fenced blocks so `$`/`==` inside them are never read as math or
   //    markers. Both ``` and ~~~ fences are accepted — Lily uses ~~~ inside
   //    memo bodies because a nested ``` would terminate the outer memo block.
-  const fenceRe = /(```|~~~)(\w*)[^\n]*\n([\s\S]*?)\1/g;
-  s = s.replace(fenceRe, (_m, _f: string, lang: string, code: string) => stashBlock(fenceToHtml(lang, code)));
+  const fenceRe = /(```|~~~)(\w*)([^\n]*)\n([\s\S]*?)\1/g;
+  s = s.replace(fenceRe, (_m, _f: string, lang: string, info: string, code: string) => stashBlock(fenceToHtml(lang, code, info)));
   s = s.replace(/`([^`\n]+)`/g, (_m, c: string) => stashInline(`<code>${escHtml(c)}</code>`));
 
   // 2. Math → math atom nodes. Block ($$…$$, \[…\]) then inline ($…$, \(…\)).

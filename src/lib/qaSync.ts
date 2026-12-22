@@ -12,22 +12,13 @@
 // matched by question text (+ occurrence number for repeated questions), so it
 // survives blocks being moved or other text being edited.
 
+import { decodeAttr, encodeAttr, overlayHtmlAppStores } from './htmlAppState';
+
 export interface QaCheck { checked: boolean; checkedAt: number }
 
 interface PairLike { q?: unknown; checked?: unknown; checkedAt?: unknown; [k: string]: unknown }
 
 const ATTR_RE = /data-pairs="([^"]*)"/g;
-
-function decodeAttr(s: string): string {
-  return s
-    .replace(/&quot;/g, '"').replace(/&#34;/g, '"').replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&');
-}
-
-function encodeAttr(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 function parsePairs(attr: string): PairLike[] | null {
   try {
@@ -70,10 +61,15 @@ export function isNewerCheck(other: QaCheck | undefined, mine: { checked?: unkno
 
 /**
  * `winnerHtml` with each question's ✓ replaced by the one from `otherHtml`
- * wherever that one was toggled more recently. Returns `winnerHtml` itself
- * (same string) when nothing changes.
+ * wherever that one was toggled more recently, and likewise the data saved by
+ * its HTML blocks (lib/htmlAppState.ts). Returns `winnerHtml` itself (same
+ * string) when nothing changes.
  */
 export function overlayQaChecks(winnerHtml: string, otherHtml: string | undefined | null): string {
+  return overlayHtmlAppStores(overlayPairs(winnerHtml, otherHtml), otherHtml);
+}
+
+function overlayPairs(winnerHtml: string, otherHtml: string | undefined | null): string {
   if (!winnerHtml || !otherHtml || !winnerHtml.includes('data-pairs') || !otherHtml.includes('data-pairs')) return winnerHtml;
   const other = collectQaChecks(otherHtml);
   if (other.size === 0) return winnerHtml;

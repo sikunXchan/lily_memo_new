@@ -17,6 +17,8 @@
 //
 // Pure (no DOM / editor imports) so it can be unit-tested.
 
+import { mergeAppStores, type AppStore } from './htmlAppState';
+
 export interface JsonNode {
   type?: string;
   attrs?: Record<string, unknown>;
@@ -27,6 +29,8 @@ export interface JsonNode {
 type Pair = { q?: unknown; checked?: unknown; checkedAt?: unknown; [k: string]: unknown };
 
 function stripChecks(node: JsonNode): JsonNode {
+  // HTML blocks: what their page saved is merged per key below, like the ✓.
+  if (node.type === 'htmlApp') return { ...node, attrs: { ...node.attrs, store: null } };
   if (node.type !== 'qa' || !Array.isArray(node.attrs?.pairs)) return node;
   const pairs = (node.attrs!.pairs as Pair[]).map(p => {
     if (!p || typeof p !== 'object') return p;
@@ -169,6 +173,20 @@ function collectChecks(blocks: JsonNode[], into: Map<string, { checked: boolean;
 }
 
 function withMergedChecks(blocks: JsonNode[], mine: JsonNode[], theirs: JsonNode[]): JsonNode[] {
+  return withMergedStores(withMergedPairs(blocks, mine, theirs), [...mine, ...theirs]);
+}
+
+function withMergedStores(blocks: JsonNode[], sources: JsonNode[]): JsonNode[] {
+  return blocks.map(b => {
+    if (b.type !== 'htmlApp' || !b.attrs?.appId) return b;
+    const store = sources
+      .filter(s => s.type === 'htmlApp' && s.attrs?.appId === b.attrs!.appId)
+      .reduce((acc, s) => mergeAppStores(acc, s.attrs!.store as AppStore), b.attrs.store as AppStore);
+    return store === b.attrs.store ? b : { ...b, attrs: { ...b.attrs, store } };
+  });
+}
+
+function withMergedPairs(blocks: JsonNode[], mine: JsonNode[], theirs: JsonNode[]): JsonNode[] {
   if (!blocks.some(b => b.type === 'qa')) return blocks;
   const newest = new Map<string, { checked: boolean; checkedAt: number }>();
   collectChecks(mine, newest);
