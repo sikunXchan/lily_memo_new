@@ -1256,10 +1256,7 @@ const EN: Record<string, string> = {
   "前回このHTMLを開いたときに止まったため、実行していません。": "This HTML froze the last time it was opened, so it was not started.",
   "保存できるデータの上限を超えました": "The saved data is over the size limit",
   "記録を保存できませんでした": "Couldn't save the record",
-  "ひな形を選ぶか、「コードを編集」で自分のHTMLを書いてください。": "Pick a template, or tap “Edit code” to write your own HTML.",
   "まだ何も書かれていません": "Nothing written yet",
-  "薬の記録（朝・昼・晩）": "Medicine log (morning / noon / night)",
-  "毎日のチェック（JSなし）": "Daily checks (no JS)",
   "入力欄に data-save=\"名前\" を付けると、入力やチェックがメモに保存されます（data-daily も付けると毎日リセット）。JSからは lily.get(名前) / lily.set(名前, 値) か localStorage が使えます。": "Add data-save=\"name\" to an input and its value is saved in the memo (add data-daily to reset it every day). From JS, use lily.get(name) / lily.set(name, value) or localStorage.",
   "エラー": "Error",
 };

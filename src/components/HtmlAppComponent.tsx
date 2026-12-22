@@ -3,7 +3,7 @@
 import { NodeViewWrapper, useEditorState, type ReactNodeViewProps } from '@tiptap/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, RotateCw, Trash2 } from 'lucide-react';
-import { APP_SANDBOX, APP_TEMPLATES, buildAppDoc, currentThemeCss } from '@/lib/htmlApp';
+import { APP_SANDBOX, buildAppDoc, currentThemeCss } from '@/lib/htmlApp';
 import { MAX_APP_STORE, cleanAppStore, mergeAppStores, type AppStore } from '@/lib/htmlAppState';
 import { useT } from '@/lib/i18n';
 
@@ -130,7 +130,8 @@ export default function HtmlAppComponent({ node, editor, getPos, updateAttribute
   const [known, setKnown] = useState({ appId, store: noteStore });
   const store = known.appId === appId ? mergeAppStores(known.store, noteStore) : noteStore;
   if (known.appId !== appId || known.store !== store) setKnown({ appId, store });
-  const [draft, setDraft] = useState<string | null>(null);
+  // A new block opens straight into the code box.
+  const [draft, setDraft] = useState<string | null>(code.trim() ? null : '');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [run, setRun] = useState(0);
   const editable = useEditorState({ editor, selector: ({ editor: e }) => e.isEditable });
@@ -230,13 +231,6 @@ export default function HtmlAppComponent({ node, editor, getPos, updateAttribute
           </>
         ) : code.trim() ? (
           <AppFrame key={`${appId}:${run}:${code}`} appId={appId} code={code} store={store} onSave={saveStore} />
-        ) : editable ? (
-          <div className="html-app-note">
-            <p>{t('ひな形を選ぶか、「コードを編集」で自分のHTMLを書いてください。')}</p>
-            {APP_TEMPLATES.map(tpl => (
-              <button key={tpl.label} onClick={() => updateAttributes({ code: tpl.code })}>{t(tpl.label)}</button>
-            ))}
-          </div>
         ) : (
           <div className="html-app-note"><p>{t('まだ何も書かれていません')}</p></div>
         )}
