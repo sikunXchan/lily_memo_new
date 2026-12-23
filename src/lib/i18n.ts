@@ -335,6 +335,14 @@ const EN: Record<string, string> = {
 
   // ── ティア昇格演出 ──
   "累計 {h} 時間 到達": "{h} hours reached",
+  "レベルアップ！": "LEVEL UP!",
+  "{name} まで あと {n} レベル": "{n} levels to {name}",
+  "カード図鑑": "Card album",
+  "{h}時間": "{h} h",
+  "次のレベルまで": "Next level in",
+  "レベルアップ確定！ 止めて受け取ろう": "Level up secured! Stop to get your card",
+  "今日の星 {n}（5分で1つ）": "Today's stars: {n} (1 per 5 min)",
+  "トロフィーをつつく": "Poke the trophy",
   "トロフィー進化！": "TROPHY EVOLVED!",
   "トロフィーが新しい姿になったよ！": "Your trophy took on a new form!",
   "ついに最高段。ここまで積み上げたのは本当にすごい！": "The highest rank at last — stacking up this much is seriously impressive!",
@@ -686,6 +694,8 @@ const EN: Record<string, string> = {
   "太": "Thick",
   "PDFをタップしてメモを追加": "Tap the PDF to add a note",
   "{n}件": "{n} items",
+  "残り{n}": "{n} left",
+  "今日{n}分": "{n} min today",
   "元に戻す": "Undo",
   "このページを消去": "Clear this page",
   "タイマーを展開": "Expand timer",

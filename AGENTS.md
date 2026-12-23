@@ -60,6 +60,16 @@ Lily がメモに書ける Markdown を TipTap 用 HTML に変換する。数式
 `public/level_icon/` にあり、`python3 scripts/slice_level_icons.py` で
 `public/level/tierN.png` に切り出す（`SHEETS` の並び＝tier の並び）。
 
+### レベルアップ演出・学習画面のステージ — `src/components/level/`
+
+- `materials.ts` が段位グループごとの材質（カードの縁・背景・箔、飛び散るかけらの形と色）を持つ。見た目を変えるときはまずここ。
+- `LevelUpOverlay.tsx`: 普段のレベルアップはカードが飛んでくる短い演出、段位が変わったときだけ `charge → burst → card`。`view` は図鑑（`CardAlbum.tsx`）から見返す用。
+- `StudyStage.tsx`: 学習タブの主役（トロフィー＋次のレベルまでの輪＋タイマー）。光は `stageFx.ts` の canvas 1枚で、長時間開く画面なので 30fps に抑え、画面外では止める。
+
+## ホーム（モバイル） — `src/components/home/`
+
+泡の動きは `useBubblePhysics.ts`（React を再描画せず transform だけ書く）、空の色と太陽・月は `sky.ts`（時刻と月から決まる純関数）、写真のひもは `PhotoLine.tsx`。
+
 ## プラン・利用制限 — `src/lib/points.ts`
 
 日次のトークン予算（`PLAN_DAILY_TOKENS`）と、回数制のチケット（`PLAN_*_TICKETS`：thinking/ultra/stable/exercise/lesson/search）で制御。`developer` プランは実質無制限。UI表示は `isTicketUnlimited()` で「無制限」に切り替える。
