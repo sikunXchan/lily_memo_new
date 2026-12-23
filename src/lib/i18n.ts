@@ -335,6 +335,10 @@ const EN: Record<string, string> = {
 
   // ── ティア昇格演出 ──
   "累計 {h} 時間 到達": "{h} hours reached",
+  "レベルアップ！": "LEVEL UP!",
+  "{name} まで あと {n} レベル": "{n} levels to {name}",
+  "カード図鑑": "Card album",
+  "{h}時間": "{h} h",
   "トロフィー進化！": "TROPHY EVOLVED!",
   "トロフィーが新しい姿になったよ！": "Your trophy took on a new form!",
   "ついに最高段。ここまで積み上げたのは本当にすごい！": "The highest rank at last — stacking up this much is seriously impressive!",

@@ -17,6 +17,7 @@ import StudyThemeModal from './StudyThemeModal';
 import { getLevelInfo, fmtHoursShort, fxSpecFor, tierName } from '@/lib/level';
 import { getStudyThemeId, resolveLook, themeById, STUDY_THEME_EVENT } from '@/lib/studyThemes';
 import LevelIcon from './LevelIcon';
+import CardAlbum from './level/CardAlbum';
 import { badgeById, BADGES } from '@/lib/badges';
 import { getFavoriteEmblems, setFavoriteEmblems, MAX_FAVORITE_EMBLEMS } from '@/lib/favoriteEmblems';
 import { useT } from '@/lib/i18n';
@@ -1075,6 +1076,8 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
             <Palette size={13} />
             <span>{t('テーマ')}: {t(themeById(themeId).name)}</span>
           </button>
+
+          <CardAlbum level={levelInfo.level} />
 
           <div className="grand-card">
             <span className="grand-label">{t('合計学習時間')}</span>

@@ -52,10 +52,9 @@ export default function StudyGreeting({ onOpenTrophy, onEditProfile }: Props) {
   const [profile, setProfile] = useState<StudyProfile>(getStudyProfile);
   const [celebrate, setCelebrate] = useState<BadgeDef[]>([]);
   // レベルアップは毎回この全画面演出で祝う。トロフィーの段位（ティア）
-  // そのものが変わった時（tierChanged）だけ「トロフィー進化！」「TIER N」
-  // 表記に切り替わり、それ以外の同ティア内レベルアップは「レベルアップ！」
-  // という見出しになる — フラッシュや紙吹雪などの派手さ自体は共通。
-  const [levelUp, setLevelUp] = useState<{ level: number; tier: LevelTier; tierChanged: boolean } | null>(null);
+  // そのものが変わった時（tierChanged）だけ長い進化の演出になり、それ以外は
+  // カードが飛んでくる短い演出になる（LevelUpOverlay）。
+  const [levelUp, setLevelUp] = useState<{ level: number; fromLevel: number; tier: LevelTier; tierChanged: boolean } | null>(null);
   const firstSync = useRef(true);
   // Per-session baseline for level-up detection. Stays null until sessions have
   // actually loaded, so the initial empty→loaded jump never fires a popup.
@@ -98,7 +97,7 @@ export default function StudyGreeting({ onOpenTrophy, onEditProfile }: Props) {
       return;
     }
     if (lvl.level > lastLevel.current) {
-      setLevelUp({ level: lvl.level, tier: lvl.tier, tierChanged: lvl.tier.minLevel > (lastTierLevel.current ?? 0) });
+      setLevelUp({ level: lvl.level, fromLevel: lastLevel.current, tier: lvl.tier, tierChanged: lvl.tier.minLevel > (lastTierLevel.current ?? 0) });
     }
     lastLevel.current = lvl.level;
     lastTierLevel.current = lvl.tier.minLevel;
@@ -199,6 +198,7 @@ export default function StudyGreeting({ onOpenTrophy, onEditProfile }: Props) {
         <LevelUpOverlay
           tier={levelUp.tier}
           level={levelUp.level}
+          fromLevel={levelUp.fromLevel}
           tierChanged={levelUp.tierChanged}
           onClose={() => setLevelUp(null)}
         />
