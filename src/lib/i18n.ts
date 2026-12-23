@@ -686,6 +686,8 @@ const EN: Record<string, string> = {
   "太": "Thick",
   "PDFをタップしてメモを追加": "Tap the PDF to add a note",
   "{n}件": "{n} items",
+  "残り{n}": "{n} left",
+  "今日{n}分": "{n} min today",
   "元に戻す": "Undo",
   "このページを消去": "Clear this page",
   "タイマーを展開": "Expand timer",

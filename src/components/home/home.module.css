@@ -1,0 +1,127 @@
+.root {
+  --ink: #17324f;
+  flex: 1; min-height: 0; position: relative; overflow: hidden;
+  display: flex; flex-direction: column;
+  background-size: cover; background-position: center;
+}
+
+/* ── 空と景色 ── */
+.sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.star { position: absolute; border-radius: 50%; background: #fff; animation: twinkle 4s ease-in-out infinite; }
+@keyframes twinkle { 50% { opacity: .2; } }
+.sun, .moon { position: absolute; width: 58px; height: 58px; margin: -29px; border-radius: 50%; }
+.sun { background: #fff6cf; box-shadow: 0 0 0 14px rgba(255,246,207,.28), 0 0 70px 34px rgba(255,236,170,.5); }
+.moon { background: transparent; box-shadow: inset -13px -6px 0 2px #fdf3cf; transform: rotate(24deg); }
+.cloud { position: absolute; left: 0; width: 120px; animation: drift linear infinite; }
+.cloud0 { top: 11%; animation-duration: 95s; animation-delay: -30s; }
+.cloud1 { top: 34%; width: 84px; animation-duration: 130s; animation-delay: -95s; }
+.cloud2 { top: 55%; width: 150px; animation-duration: 160s; animation-delay: -60s; }
+@keyframes drift { from { transform: translateX(-170px); } to { transform: translateX(calc(100vw + 40px)); } }
+.hills { position: absolute; left: 0; bottom: 0; width: 100%; height: 250px; }
+.flake { position: absolute; top: -12px; opacity: .9; animation: fall linear infinite; }
+.winter { background: #fff; border-radius: 50%; }
+.spring { background: #ffc6d6; border-radius: 90% 10% 90% 10%; }
+.autumn { background: #d9722f; border-radius: 10% 90% 10% 90%; }
+@keyframes fall {
+  25% { transform: translate(14px, 26vh) rotate(100deg); }
+  50% { transform: translate(-10px, 52vh) rotate(190deg); }
+  75% { transform: translate(12px, 78vh) rotate(290deg); }
+  100% { transform: translate(-4px, 104vh) rotate(380deg); }
+}
+
+/* ── 見出し ── */
+.header { position: relative; z-index: 2; padding: 14px 20px 0; color: var(--ink); transition: color .6s; }
+.title { font-size: 26px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.date { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.chip { align-self: flex-start; margin: 12px 14px 0; padding: 8px 14px 10px; border-radius: 16px; background: rgba(255,255,255,.92); }
+
+/* ── ピン留めした ToDo を引く紙飛行機 ── */
+.flight {
+  position: relative; z-index: 3; flex-shrink: 0; height: 46px; margin-top: 4px; width: 100%;
+  background: none; border-radius: 0; padding: 0; overflow: hidden; text-align: left;
+}
+.flight:active { transform: none; }
+.tow {
+  position: absolute; left: 0; top: 6px; display: flex; align-items: center; width: max-content;
+  animation: tow 15s linear infinite;
+}
+@keyframes tow {
+  0% { transform: translate(-100%, 4px) rotate(-1deg); }
+  30% { transform: translate(calc(-65% + 30vw), -2px) rotate(1deg); }
+  65% { transform: translate(calc(-25% + 65vw), 4px) rotate(-1deg); }
+  100% { transform: translate(100vw, -2px) rotate(1deg); }
+}
+.banner {
+  padding: 6px 16px 6px 24px; font-size: 14px; font-weight: 700; color: #17324f; background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 10px 50%);
+}
+.string { width: 26px; height: 2px; background: #fff; }
+.plane { width: 42px; height: 32px; }
+
+/* ── 泡 ── */
+.area { position: relative; z-index: 2; flex: 1; min-height: 0; }
+.bubble {
+  position: absolute; left: 0; top: 0; padding: 0; background: none; border-radius: 50%;
+  will-change: transform; touch-action: none; transition: none;
+}
+.bubble:active { transform: none; }
+.bubble:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.film {
+  position: absolute; inset: 0; border-radius: 50%; will-change: transform;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: #1d3350;
+  background:
+    radial-gradient(circle at 50% 54%, rgba(255,255,255,var(--milk, .8)) 0 34%, color-mix(in srgb, var(--tint) 34%, rgba(255,255,255,var(--milk, .62))) 62%, color-mix(in srgb, var(--tint) 86%, transparent) 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255,255,255,.85),
+    inset 0 -12px 22px -6px color-mix(in srgb, var(--tint) 80%, transparent),
+    0 14px 30px -10px color-mix(in srgb, var(--tint) 60%, rgba(20,50,90,.5));
+}
+/* 石けん膜の虹色のふち。ゆっくり回る */
+.film::before {
+  content: ''; position: absolute; inset: 3px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#ff9ec7, #ffe08a, #9df0c6, #8fd0ff, #d3a6ff, #ff9ec7);
+  -webkit-mask: radial-gradient(closest-side, transparent 82%, #000 91%, transparent 100%);
+  mask: radial-gradient(closest-side, transparent 82%, #000 91%, transparent 100%);
+  opacity: .75; animation: turn 18s linear infinite;
+}
+@keyframes turn { to { transform: rotate(1turn); } }
+.film::after {
+  content: ''; position: absolute; left: 17%; top: 11%; width: 27%; height: 15%; border-radius: 50%;
+  background: rgba(255,255,255,.95); transform: rotate(-34deg); pointer-events: none;
+}
+.name { font-size: 15px; font-weight: 800; line-height: 1.2; }
+.small .name { font-size: 13px; }
+.info { font-size: 12px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* ── 写真 ── */
+.photos { position: relative; z-index: 2; flex-shrink: 0; padding-bottom: env(safe-area-inset-bottom); }
+.line { --swing: 0deg; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 14px; }
+.line::-webkit-scrollbar { display: none; }
+.peg { position: relative; flex: 0 0 92px; height: 116px; padding: 0; background: none; border-radius: 0; }
+.rope { position: absolute; left: 0; top: 0; width: 100%; height: 16px; overflow: visible; }
+.rope path { fill: none; stroke: #8a6a4f; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.print {
+  position: absolute; left: 9px; top: 9px; width: 74px; height: 98px; padding: 4px; background: #fff; border-radius: 4px;
+  box-shadow: 0 6px 12px -4px rgba(20,40,70,.4);
+  transform-origin: 50% -4px; rotate: calc(var(--tilt, 0deg) + var(--swing)); animation: breeze 5s ease-in-out infinite;
+}
+@keyframes breeze { 50% { transform: rotate(2.4deg); } }
+.print::before { /* 洗濯ばさみ */
+  content: ''; position: absolute; left: 50%; top: -9px; width: 8px; height: 18px; margin-left: -4px; border-radius: 2px;
+  background: linear-gradient(#e8b06a 60%, #c98a45 60% 68%, #e8b06a 68%); z-index: 1;
+}
+.print img { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; display: block; -webkit-touch-callout: none; }
+.add .print { display: grid; place-items: center; color: #17324f; }
+.add:focus-visible .print { outline: 3px solid #17324f; }
+.del {
+  position: absolute; right: -8px; top: -4px; width: 30px; height: 30px; border-radius: 50%; padding: 0; z-index: 2;
+  display: grid; place-items: center; background: #cf2f3f; color: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .star, .cloud, .flake, .film::before, .print { animation: none; }
+  .flake { display: none; }
+  .cloud0 { left: 60%; } .cloud1 { left: 12%; } .cloud2 { left: 48%; }
+  .tow { animation: none; left: 16px; }
+}
