@@ -11,7 +11,7 @@ interface P {
   rot: number; spin: number; flip: number; flipV: number;
 }
 
-const PATHS: Record<ShardShape, string> = {
+export const SHARD_PATHS: Record<ShardShape, string> = {
   spark:   'M0-1L.22-.22 1 0 .22.22 0 1-.22.22-1 0-.22-.22Z',
   crystal: 'M0-1.3L.42-.2 0 1.3-.42-.2Z',
   leaf:    'M0-1.2C.8-.6.8.5 0 1.2-.8.5-.8-.6 0-1.2Z',
@@ -40,7 +40,7 @@ export class FxEngine {
 
   constructor(private canvas: HTMLCanvasElement, shape: ShardShape, private colors: string[], private cy: number) {
     this.g = canvas.getContext('2d')!;
-    this.path = new Path2D(PATHS[shape]);
+    this.path = new Path2D(SHARD_PATHS[shape]);
     this.resize();
     window.addEventListener('resize', this.resize);
     this.last = performance.now();
@@ -69,7 +69,7 @@ export class FxEngine {
       c.width = c.height = 64;
       const g = c.getContext('2d')!;
       const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      r.addColorStop(0, '#fff'); r.addColorStop(0.18, color); r.addColorStop(1, 'transparent');
+      r.addColorStop(0, '#fff'); r.addColorStop(0.18, color); r.addColorStop(1, `${color}00`);
       g.fillStyle = r; g.globalAlpha = 0.9; g.fillRect(0, 0, 64, 64);
       this.glows.set(color, c);
     }

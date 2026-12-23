@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Play, Square, Plus, Trash2, BarChart2, Timer, ArrowLeft,
+  Plus, Trash2, BarChart2, Timer, ArrowLeft,
   Book, FileText, Newspaper, Sparkles, Settings as SettingsIcon, GraduationCap,
   Flame, X, ChevronLeft, ChevronRight, Zap, Pencil, Check, Palette,
 } from 'lucide-react';
@@ -14,10 +14,11 @@ import StudyGreeting from './StudyGreeting';
 import TrophyRoom from './TrophyRoom';
 import StudyProfileModal from './StudyProfileModal';
 import StudyThemeModal from './StudyThemeModal';
-import { getLevelInfo, fmtHoursShort, fxSpecFor, tierName } from '@/lib/level';
-import { getStudyThemeId, resolveLook, themeById, STUDY_THEME_EVENT } from '@/lib/studyThemes';
-import LevelIcon from './LevelIcon';
+import { getLevelInfo, fmtHoursShort, fxSpecFor } from '@/lib/level';
+import { DEFAULT_THEME_ID, getStudyThemeId, resolveLook, themeById, STUDY_THEME_EVENT } from '@/lib/studyThemes';
 import CardAlbum from './level/CardAlbum';
+import LevelCard from './level/LevelCard';
+import StudyStage from './level/StudyStage';
 import { badgeById, BADGES } from '@/lib/badges';
 import { getFavoriteEmblems, setFavoriteEmblems, MAX_FAVORITE_EMBLEMS } from '@/lib/favoriteEmblems';
 import { useT } from '@/lib/i18n';
@@ -564,18 +565,9 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
     };
   })();
 
-  // 段位名の札のクラスと色。エメラルド以降は金属の縁取り＋流れる光沢
-  // （fancy）、エリート以降は縁そのものが回って脈打つ（wild）。plain の段
-  // だけ色を直接当てる。札の JSX 自体は使う場所に直接書く — styled-jsx は
-  // return の JSX ツリー内の要素にしかスコープ用の class を付けないので、
-  // 変数に切り出すとスタイルが一切当たらなくなる。
-  const chipCls = `lv-tier-chip ${tierFx.chip}${tierFx.rainbow ? ' king' : ''}`;
   // 演出が付かない段（〜ゴールド）でもテーマの色は効かせたいので、tierFx 側の
   // 計算とは別にここでも解決しておく。
   const accent = resolveLook(levelInfo.tier, themeId, null).color;
-  const chipStyle = tierFx.chip === 'plain'
-    ? { color: accent, borderColor: accent + '66', background: accent + '1a' }
-    : undefined;
 
   // Favorite-emblem showcase: keep the user's chosen order, but only show ones
   // that are actually earned and still valid badge ids.
@@ -662,51 +654,16 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
             onEditProfile={() => setShowProfile(true)}
           />
 
-          {/* Prominent level banner. エフェクトが付く段(Tier 9〜)では、カード自体が
-              ティア色のオーラをまとって脈打つ — 段が上がるほど強くなる。 */}
-          <div className={`lv-aura-wrap${tierFx.on ? ' on' : ''}${tierFx.rainbow ? ' rainbow' : ''}`}>
-            <button className={`lv-hero${tierFx.on ? ' glowing' : ''}`} onClick={() => setView('total')} style={{ borderColor: accent + '77' }}>
-              <div className="lv-hero-icon" style={{ background: accent + '22', borderColor: accent + '66' }}>
-                <LevelIcon tier={levelInfo.tier} size={76} />
-              </div>
-              <div className="lv-hero-body">
-                <div className="lv-hero-top">
-                  <span className="lv-hero-num" style={{ color: accent }}>Lv {levelInfo.level}</span>
-                  <span className={chipCls} style={chipStyle}>{tierName(levelInfo.tier, t)}</span>
-                  <span className="lv-hero-next">{t('次まで {h}', { h: fmtHoursShort(levelInfo.remainingHours) })}</span>
-                </div>
-                <div className="lv-hero-bar"><div className="lv-hero-fill" style={{ width: `${levelInfo.pct}%`, background: accent }} /></div>
-              </div>
-            </button>
-          </div>
-
-          {/* 見た目テーマの切り替え。段位は選べないが、光の色は選べる。 */}
-          <button className="lv-theme-btn" onClick={() => setShowTheme(true)} style={{ borderColor: accent + '66', color: accent }}>
-            <Palette size={13} />
-            <span>{t('テーマ')}: {t(themeById(themeId).name)}</span>
-          </button>
-
-          {/* Favorite-emblem showcase. Nothing chosen → no decoration at all,
-              just a subtle way to start (only once some badge is earned). */}
-          {showcaseBadges.length > 0 ? (
-            <div className="emblem-showcase">
-              <div className="emblem-showcase-row">
-                {showcaseBadges.map(b => (
-                  <div key={b.id} className="emblem-slot" title={t(b.title)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={b.image} alt={t(b.title)} className="emblem-img" />
-                  </div>
-                ))}
-              </div>
-              <button className="emblem-edit-btn" onClick={() => setShowEmblemPicker(true)} title={t('エンブレムを選ぶ')}>
-                <Pencil size={13} />
-              </button>
-            </div>
-          ) : earnedBadgeDefs.length > 0 ? (
-            <button className="emblem-add-btn" onClick={() => setShowEmblemPicker(true)}>
-              ＋ {t('お気に入りエンブレムを飾る')}
-            </button>
-          ) : null}
+          <StudyStage
+            totalSec={grandTotal} todaySec={todayTotal} elapsed={elapsed} running={isRunning}
+            mode={timerMode} clock={fmtClock(elapsed)}
+            accent={accent} tierColors={themeId === DEFAULT_THEME_ID}
+            category={selectedCat ? { name: selectedCat.name, color: selectedCat.color } : undefined}
+            onToggle={isRunning ? () => void stopTimer() : startTimer}
+            onPomodoro={() => onOpenFocus?.()}
+            onOpenTotal={() => setView('total')}
+            onOpenTheme={() => setShowTheme(true)}
+          />
 
           {/* Category selector */}
           <div className="cat-section">
@@ -794,42 +751,27 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
             </button>
           </div>
 
-          {/* Timer display */}
-          {timerMode === 'stopwatch' ? (
-            <div className={`timer-card ${isRunning ? 'running' : ''}`}>
-              {selectedCat && (
-                <div className="timer-cat-label">
-                  <span className="timer-cat-dot" style={{ background: selectedCat.color }} />
-                  {selectedCat.name}
-                </div>
-              )}
-              <div className="timer-display">{fmtClock(elapsed)}</div>
-              <button
-                className={`timer-btn ${isRunning ? 'stop' : 'start'}`}
-                onClick={isRunning ? () => void stopTimer() : startTimer}
-              >
-                {isRunning ? <><Square size={16} fill="currentColor" /> {t('停止して保存')}</> : <><Play size={16} fill="currentColor" /> {t('スタート')}</>}
-              </button>
-            </div>
-          ) : (
-            <div className="timer-card pomodoro-card">
-              {selectedCat && (
-                <div className="timer-cat-label">
-                  <span className="timer-cat-dot" style={{ background: selectedCat.color }} />
-                  {selectedCat.name}
-                </div>
-              )}
-              <div className="pomo-rhythm">
-                <span className="pomo-chip focus">📚 {getAppLang() === 'en' ? '25min' : '25分'}</span>
-                <span className="pomo-plus">+</span>
-                <span className="pomo-chip break">☕ {getAppLang() === 'en' ? '5min' : '5分'}</span>
+          {/* Favorite-emblem showcase. Nothing chosen → no decoration at all,
+              just a subtle way to start (only once some badge is earned). */}
+          {showcaseBadges.length > 0 ? (
+            <div className="emblem-showcase">
+              <div className="emblem-showcase-row">
+                {showcaseBadges.map(b => (
+                  <div key={b.id} className="emblem-slot" title={t(b.title)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={b.image} alt={t(b.title)} className="emblem-img" />
+                  </div>
+                ))}
               </div>
-              <p className="pomo-desc">{t('集中と休憩をくり返して、深く集中しよう')}</p>
-              <button className="timer-btn start pomo-start" onClick={() => onOpenFocus?.()}>
-                <Zap size={16} fill="currentColor" /> {t('ポモドーロを開始')}
+              <button className="emblem-edit-btn" onClick={() => setShowEmblemPicker(true)} title={t('エンブレムを選ぶ')}>
+                <Pencil size={13} />
               </button>
             </div>
-          )}
+          ) : earnedBadgeDefs.length > 0 ? (
+            <button className="emblem-add-btn" onClick={() => setShowEmblemPicker(true)}>
+              ＋ {t('お気に入りエンブレムを飾る')}
+            </button>
+          ) : null}
 
           {/* Today + all-time total */}
           <div className="total-row">
@@ -1054,22 +996,10 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
       {/* ── Total view ── */}
       {view === 'total' && (
         <div className="st-scroll">
-          {/* Level card。エフェクトが付く段(Tier 9〜)では、カードが回転する
-              ティア色のオーラをまとって脈打つ。 */}
-          <div className={`lv-aura-wrap${tierFx.on ? ' on' : ''}${tierFx.rainbow ? ' rainbow' : ''}`}>
-            <div className={`lv-card${tierFx.on ? ' glowing' : ''}`} style={{ borderColor: accent + '77' }}>
-              <div className="lv-card-icon" style={{ background: accent + '1f', borderColor: accent + '66' }}>
-                <LevelIcon tier={levelInfo.tier} size={104} />
-              </div>
-              <div className="lv-card-body">
-                <div className="lv-card-top">
-                  <span className="lv-num" style={{ color: accent }}>Lv {levelInfo.level}</span>
-                  <span className={chipCls} style={chipStyle}>{tierName(levelInfo.tier, t)}</span>
-                </div>
-                <div className="lv-bar"><div className="lv-fill" style={{ width: `${levelInfo.pct}%`, background: accent }} /></div>
-                <span className="lv-next">{t('次のレベルまであと {h}', { h: fmtHoursShort(levelInfo.remainingHours) })}</span>
-              </div>
-            </div>
+          <div className="lv-showcase">
+            <LevelCard tier={levelInfo.tier} level={levelInfo.level} inline />
+            <span className="lv-next">{t('次のレベルまであと {h}', { h: fmtHoursShort(levelInfo.remainingHours) })}</span>
+            <div className="lv-bar"><div className="lv-fill" style={{ width: `${levelInfo.pct}%`, background: accent }} /></div>
           </div>
 
           <button className="lv-theme-btn" onClick={() => setShowTheme(true)} style={{ borderColor: accent + '66', color: accent }}>
@@ -1479,6 +1409,8 @@ export default function StudyTracker({ onSwitchTab, onOpenSettings, onOpenFocus 
         .lv-num { font-size:1.7rem; font-weight:900; line-height:1; white-space:nowrap; }
         .lv-bar { height:10px; background:rgba(0,0,0,0.12); border-radius:99px; overflow:hidden; }
         .lv-fill { height:100%; border-radius:99px; transition:width .6s ease; }
+        .lv-showcase { display:flex; flex-direction:column; align-items:center; gap:14px; padding:14px 0 4px; }
+        .lv-showcase .lv-bar { width:100%; max-width:320px; }
         .lv-next { font-size:.76rem; font-weight:700; color:var(--fg-muted); }
         .grand-card { background:linear-gradient(135deg,color-mix(in srgb,var(--primary) 18%,var(--background)),var(--background)); border:1px solid color-mix(in srgb,var(--primary) 30%,transparent); border-radius:18px; padding:22px 18px; display:flex; flex-direction:column; align-items:center; gap:6px; }
         .grand-label { font-size:.82rem; font-weight:700; color:var(--fg-muted); }

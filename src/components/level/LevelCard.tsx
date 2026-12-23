@@ -38,10 +38,12 @@ interface Props {
   run?: boolean;
   /** 入場の回転。段位が変わったときは大きく回る */
   entry?: 'rise' | 'evolve' | 'none';
+  /** ページの中に置くとき。縦スクロールは止めない */
+  inline?: boolean;
 }
 
 /** 段位カード。指やマウスで傾けると、箔の光る場所が動く。 */
-export default function LevelCard({ tier, level, fromLevel = level, run = true, entry = 'none' }: Props) {
+export default function LevelCard({ tier, level, fromLevel = level, run = true, entry = 'none', inline = false }: Props) {
   const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const m = materialFor(tier);
@@ -98,7 +100,7 @@ export default function LevelCard({ tier, level, fromLevel = level, run = true, 
 
   const name = tierName(tier, t);
   return (
-    <div className={s.cardWrap} ref={ref} onClick={e => e.stopPropagation()}>
+    <div className={s.cardWrap} style={inline ? { touchAction: 'pan-y' } : undefined} ref={ref} onClick={e => e.stopPropagation()}>
       <div className={s.tilt}>
         <div className={`${s.spin} ${entry === 'none' ? '' : s[entry]}`}>
           <div className={s.back} style={{ background: m.frame }}>
