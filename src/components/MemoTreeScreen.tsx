@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ArrowLeft, FolderPlus, Link2, Pencil, Pin, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Link2, MoreHorizontal, Pencil, PenLine, Pin, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { db, newSyncId, deleteFolderKeepNotes } from '@/lib/db';
 import { withDb } from '@/lib/dbHealth';
 import { askConfirm } from '@/lib/confirm';
@@ -15,10 +15,7 @@ import { joinShare, parseShareInput } from '@/lib/noteShare';
 import { useCharacterSkin, AmbientOverlay } from './CharacterSkinContext';
 import HomeSky from './home/HomeSky';
 import { getSeason, getSky } from './home/sky';
-import NotePaper from './memo/NotePaper';
-import { weightOf } from './memo/noteDigest';
 import { unfold } from './memo/unfold';
-import { useShuffle } from './memo/useShuffle';
 import s from './memo/memo.module.css';
 
 type SortKey = 'updated' | 'created' | 'title';
@@ -53,10 +50,23 @@ function sortNotes(list: Note[], key: SortKey): Note[] {
   return [...out.filter(n => n.pinned), ...out.filter(n => !n.pinned)];
 }
 
-const TINTS = ['#ff9db0', '#8fc7ff', '#7fdca0', '#ffd36e', '#c9a4ff', '#ffb07c'];
+const TINTS = ['#e8718a', '#3f8fdc', '#2fa566', '#d99a14', '#9166dd', '#e0803a'];
 
-// メモを開いて戻ってきたとき、同じフォルダの同じ場所から続けられるように覚えておく
-const last: { folder: number | null; top: number } = { folder: null, top: 0 };
+// 開いているフォルダは端末に覚えておき、メモから戻っても閉じないようにする
+const OPEN_KEY = 'lily_memo_open_folders';
+const PINNED = 0; // 「ピン留め」の枝。フォルダの id は 1 から始まるので重ならない
+let lastTop = 0;
+
+function loadOpen(): Set<number> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? 'null');
+    if (Array.isArray(v)) return new Set(v.filter((x): x is number => typeof x === 'number'));
+  } catch { /* ignore */ }
+  return new Set([PINNED]);
+}
+
+type Target = { note: Note } | { folder: FolderType };
+type Form = { kind: 'folder' } | { kind: 'join' } | { kind: 'rename'; folder: FolderType };
 
 interface MemoTreeScreenProps {
   onSelectNote: (id: number) => void;
@@ -70,92 +80,74 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack }: MemoTreeScree
   const [now] = useState(() => new Date());
   const sky = useMemo(() => getSky(now), [now]);
 
-  const [folderId, setFolderIdState] = useState<number | null>(last.folder); // null = すべて
+  const [opened, setOpened] = useState(loadOpen);
   const [query, setQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [sort, setSort] = useState<SortKey>(loadSort);
-  const [form, setForm] = useState<'folder' | 'rename' | 'join' | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
   const [draft, setDraft] = useState('');
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [menu, setMenu] = useState<{ note: Note; el: HTMLElement; up: boolean; right: number; y: number } | null>(null);
-  const [wide, setWide] = useState(() => window.innerWidth >= 700);
+  const [menu, setMenu] = useState<{ on: Target; up: boolean; right: number; y: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const fit = () => setWide(window.innerWidth >= 700);
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, []);
 
   const foldersLive = useLiveQuery<FolderType[]>(() => db.folders.filter(f => !f.deletedAt).toArray());
   const notesLive = useLiveQuery<Note[]>(() => db.notes.filter(n => !n.deletedAt).toArray());
-  const folders = useMemo(() => (foldersLive ?? []).map((f, i) => ({ ...f, tint: f.color || TINTS[i % TINTS.length] })), [foldersLive]);
-  const folderOf = useMemo(() => new Map(folders.map(f => [f.id, { name: f.name, color: f.tint }])), [folders]);
-  const folder = folders.find(f => f.id === folderId);
+  const folders = useMemo(() => foldersLive ?? [], [foldersLive]);
+  const notes = useMemo(() => sortNotes(notesLive ?? [], sort), [notesLive, sort]);
+  const pinned = notes.filter(n => n.pinned);
+  // A memo whose folder was deleted (e.g. on another device) still shows at the root.
+  const folderIds = new Set(folders.map(f => f.id));
+  const loose = notes.filter(n => !n.folderId || !folderIds.has(n.folderId));
 
-  // 開いていたフォルダが他の端末で消えたら「すべて」に戻る
-  const shownFolder = foldersLive && folderId != null && !folder ? null : folderId;
+  const q = query.trim().toLowerCase();
+  const found = q ? notes.filter(n => n.title.toLowerCase().includes(q) || (n.content ?? '').toLowerCase().includes(q)) : [];
 
-  const notes = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = (notesLive ?? []).filter(n => q
-      ? n.title.toLowerCase().includes(q) || (n.content ?? '').toLowerCase().includes(q)
-      : shownFolder == null || n.folderId === shownFolder);
-    return sortNotes(list, sort);
-  }, [notesLive, query, shownFolder, sort]);
+  const ready = notesLive !== undefined && foldersLive !== undefined;
+  useEffect(() => { if (ready && scrollRef.current) scrollRef.current.scrollTop = lastTop; }, [ready]);
 
-  const columns = useMemo(() => {
-    const cols = Array.from({ length: wide ? 3 : 2 }, () => ({ h: 0, list: [] as Note[] }));
-    for (const n of notes) {
-      const c = cols.reduce((a, b) => (b.h < a.h - 24 ? b : a));
-      c.list.push(n); c.h += weightOf(n) + 14;
-    }
-    return cols.map(c => c.list);
-  }, [notes, wide]);
-  const gridRef = useShuffle(notes.map(n => `${n.id}:${n.updatedAt}`).join() + wide);
-
-  const ready = notesLive !== undefined;
-  useEffect(() => { if (ready && scrollRef.current) scrollRef.current.scrollTop = last.top; }, [ready]);
-
-  const setFolderId = (id: number | null) => {
-    setFolderIdState(id); last.folder = id; last.top = 0;
-    scrollRef.current?.scrollTo({ top: 0 });
-    setForm(null);
-  };
+  const setFolderOpen = (id: number, open: boolean) => setOpened(prev => {
+    const next = new Set(prev);
+    if (open) next.add(id); else next.delete(id);
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* ignore */ }
+    return next;
+  });
   const changeSort = (k: SortKey) => {
     setSort(k);
     try { localStorage.setItem(SORT_KEY, k); } catch { /* ignore */ }
   };
-  const openForm = (kind: 'folder' | 'rename' | 'join') => {
-    setForm(f => (f === kind ? null : kind)); setFormError(''); setDraft(kind === 'rename' ? folder?.name ?? '' : '');
+  const openForm = (f: Form) => {
+    setForm(cur => (cur?.kind === f.kind && f.kind !== 'rename' ? null : f));
+    setFormError(''); setDraft(f.kind === 'rename' ? f.folder.name : '');
   };
 
-  const open = useCallback((id: number, el: HTMLElement) => {
-    last.top = scrollRef.current?.scrollTop ?? 0;
+  const open = (id: number, el: HTMLElement) => {
+    lastTop = scrollRef.current?.scrollTop ?? 0;
     unfold(el, () => onSelectNote(id));
-  }, [onSelectNote]);
+  };
 
-  const createNote = async (el: HTMLElement) => {
+  const createNote = async (el: HTMLElement, folderId?: number) => {
     const at = Date.now();
     const id = await withDb(() => db.notes.add({
       syncId: newSyncId(), title: translate('無題のメモ'), content: '',
-      folderId: shownFolder ?? undefined, type: 'text', createdAt: at, updatedAt: at,
+      folderId, type: 'text', createdAt: at, updatedAt: at,
     }));
+    if (folderId != null) setFolderOpen(folderId, true);
     open(id as number, el);
   };
 
   const submit = async () => {
     const v = draft.trim();
-    if (!v || busy) return;
+    if (!v || busy || !form) return;
     const at = Date.now();
-    if (form === 'folder') {
+    if (form.kind === 'folder') {
       const id = await withDb(() => db.folders.add({ syncId: newSyncId(), name: v, createdAt: at, updatedAt: at }));
-      setFolderId(id as number);
-    } else if (form === 'rename' && folder?.id != null) {
-      await withDb(() => db.folders.update(folder.id!, { name: v, updatedAt: at }));
+      setFolderOpen(id as number, true);
       setForm(null);
-    } else if (form === 'join') {
+    } else if (form.kind === 'rename') {
+      await withDb(() => db.folders.update(form.folder.id!, { name: v, updatedAt: at }));
+      setForm(null);
+    } else {
       const id = parseShareInput(v);
       if (!id) { setFormError(t('共有リンクの形が正しくありません。')); return; }
       setBusy(true);
@@ -166,15 +158,13 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack }: MemoTreeScree
   };
 
   // The memos inside stay (moved to no folder); delete them one by one if needed.
-  const deleteFolder = async () => {
-    if (folder?.id == null) return;
-    const count = notes.length;
+  const deleteFolder = async (f: FolderType) => {
+    const count = notes.filter(n => n.folderId === f.id).length;
     const msg = count > 0
-      ? t('フォルダ「{name}」を削除しますか？中のメモ{n}件は「フォルダなし」に移ります。', { name: folder.name, n: count })
-      : t('フォルダ「{name}」を削除しますか？', { name: folder.name });
+      ? t('フォルダ「{name}」を削除しますか？中のメモ{n}件は「フォルダなし」に移ります。', { name: f.name, n: count })
+      : t('フォルダ「{name}」を削除しますか？', { name: f.name });
     if (!(await askConfirm(msg, t('削除'), true))) return;
-    await withDb(() => deleteFolderKeepNotes(folder.id!));
-    setFolderId(null);
+    await withDb(() => deleteFolderKeepNotes(f.id!));
   };
 
   const togglePin = async (n: Note) => {
@@ -182,13 +172,59 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack }: MemoTreeScree
     await withDb(() => db.notes.update(n.id!, { pinned: !n.pinned, updatedAt: Date.now() }));
   };
 
-  const openMenu = useCallback((note: Note, el: HTMLElement) => {
+  const openMenu = (on: Target, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
-    const up = r.bottom > window.innerHeight - 160;
-    setMenu({ note, el, up, right: Math.max(8, window.innerWidth - r.right), y: up ? window.innerHeight - r.top : r.bottom });
-  }, []);
+    const up = r.bottom > window.innerHeight - 170;
+    setMenu({ on, up, right: Math.max(8, window.innerWidth - r.right), y: up ? window.innerHeight - r.top : r.bottom });
+  };
+  const pick = (run: () => void) => { setMenu(null); run(); };
 
-  const count = (id: number) => (notesLive ?? []).filter(n => n.folderId === id).length;
+  const file = (n: Note, where?: string) => {
+    const Icon = n.type === 'handwriting' ? PenLine : FileText;
+    return (
+      <li key={n.id} className={s.row} data-note={n.id}>
+        <button className={s.main} onClick={e => open(n.id!, e.currentTarget.parentElement!)}>
+          <Icon size={18} className={s.fileIcon} aria-label={n.type === 'handwriting' ? t('手書きメモ') : undefined} />
+          <span className={s.label}>{n.title || t('無題のメモ')}{where && <small>{where}</small>}</span>
+          {n.pinned && <Pin size={13} fill="currentColor" className={s.pinned} aria-label={t('ピン留め')} />}
+          {n.shareId && <Users size={14} aria-label={t('共有中')} />}
+          <time>{shortDate(sort === 'created' ? n.createdAt : n.updatedAt)}</time>
+        </button>
+        <button className={s.more} onClick={e => openMenu({ note: n }, e.currentTarget)} aria-label={t('その他の操作')}><MoreHorizontal size={18} /></button>
+      </li>
+    );
+  };
+
+  const branch = (id: number, name: string, tint: string, list: Note[], f?: FolderType) => {
+    const on = opened.has(id);
+    const Icon = !f ? Pin : on ? FolderOpen : Folder;
+    return (
+      <li key={`d${id}`} style={{ '--tint': tint } as React.CSSProperties}>
+        <div className={`${s.row} ${s.dir}`}>
+          <button className={s.main} aria-expanded={on} onClick={() => setFolderOpen(id, !on)}>
+            <ChevronRight size={18} className={`${s.chev} ${on ? s.down : ''}`} aria-hidden="true" />
+            <Icon key={String(on)} size={20} className={s.dirIcon} aria-hidden="true" />
+            <span className={s.label}>{name}</span>
+            <span className={s.count}>{list.length}</span>
+          </button>
+          {f && <button className={s.more} onClick={e => openMenu({ folder: f }, e.currentTarget)} aria-label={t('その他の操作')}><MoreHorizontal size={18} /></button>}
+        </div>
+        <div className={`${s.fold} ${on ? s.unfolded : ''}`} inert={!on}>
+          <ul>
+            {list.map(n => file(n))}
+            {f && (
+              <li className={s.row}>
+                <button className={`${s.main} ${s.add}`} onClick={e => void createNote(e.currentTarget, id)}><Plus size={18} />{t('メモを追加')}</button>
+              </li>
+            )}
+          </ul>
+        </div>
+      </li>
+    );
+  };
+
+  const folderName = (n: Note) => folders.find(f => f.id === n.folderId)?.name;
+  const empty = ready && notes.length === 0 && folders.length === 0;
 
   return (
     <div
@@ -202,78 +238,52 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack }: MemoTreeScree
         <button className={s.round} onClick={onGoBack} aria-label={t('戻る')}><ArrowLeft size={20} /></button>
         {showSearch
           ? <input className={s.search} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('メモを検索...')} autoFocus />
-          : <h1>{folder && shownFolder != null ? folder.name : t('メモ')}</h1>}
+          : <h1>{t('メモ')}</h1>}
         <button className={s.round} onClick={() => { setShowSearch(v => !v); setQuery(''); }} aria-label={showSearch ? t('検索を閉じる') : t('検索')}>
           {showSearch ? <X size={20} /> : <Search size={20} />}
         </button>
-        <button className={s.round} onClick={() => openForm('join')} aria-label={t('共有されたメモを開く')}><Link2 size={20} /></button>
+        {!showSearch && (
+          <>
+            <button className={s.round} onClick={() => openForm({ kind: 'join' })} aria-label={t('共有されたメモを開く')}><Link2 size={20} /></button>
+            <button className={s.round} onClick={() => openForm({ kind: 'folder' })} aria-label={t('フォルダを追加')}><FolderPlus size={20} /></button>
+          </>
+        )}
         <button className={`${s.round} ${s.new}`} onClick={e => void createNote(e.currentTarget)} aria-label={t('メモを追加')}><Plus size={24} /></button>
       </header>
-
-      {!query && (
-        <nav className={s.folders} aria-label={t('フォルダ')}>
-          <button className={`${s.bubble} ${shownFolder == null ? s.on : ''}`} aria-pressed={shownFolder == null}
-            style={{ '--tint': '#b9d3ee', '--d': '0s' } as React.CSSProperties} onClick={() => setFolderId(null)}>
-            <b>{t('すべて')}</b><small>{notesLive?.length ?? ''}</small>
-          </button>
-          {folders.map((f, i) => (
-            <button key={f.id} className={`${s.bubble} ${shownFolder === f.id ? s.on : ''}`} aria-pressed={shownFolder === f.id}
-              style={{ '--tint': f.tint, '--d': `${-(i + 1) * 1.3}s` } as React.CSSProperties} onClick={() => setFolderId(f.id!)}>
-              <b>{f.name}</b><small>{count(f.id!)}</small>
-            </button>
-          ))}
-          <button className={s.bubble} style={{ '--tint': '#dfe8f2', '--d': '-2s' } as React.CSSProperties} onClick={() => openForm('folder')} aria-label={t('フォルダを追加')}>
-            <FolderPlus size={24} />
-          </button>
-        </nav>
-      )}
 
       {form && (
         <form className={s.form} onSubmit={e => { e.preventDefault(); void submit(); }}>
           <input value={draft} autoFocus onChange={e => { setDraft(e.target.value); setFormError(''); }}
             onKeyDown={e => { if (e.key === 'Escape') setForm(null); }}
-            placeholder={form === 'join' ? t('共有リンクを貼り付け') : t('フォルダ名...')} />
-          <button type="submit" disabled={!draft.trim() || busy}>{form === 'folder' ? t('追加') : form === 'rename' ? t('保存') : t('開く')}</button>
+            placeholder={form.kind === 'join' ? t('共有リンクを貼り付け') : t('フォルダ名...')} />
+          <button type="submit" disabled={!draft.trim() || busy}>{form.kind === 'folder' ? t('追加') : form.kind === 'rename' ? t('保存') : t('開く')}</button>
           <button type="button" className={s.plain} onClick={() => setForm(null)}>{t('キャンセル')}</button>
           {formError && <p role="alert">{formError}</p>}
         </form>
       )}
 
-      <div className={s.tools}>
-        <div className={s.sort} role="group" aria-label={t('並び順')}>
-          {([['updated', t('更新順')], ['created', t('作成順')], ['title', t('名前順')]] as [SortKey, string][]).map(([k, label]) => (
-            <button key={k} aria-pressed={sort === k} onClick={() => changeSort(k)}>{label}</button>
-          ))}
-        </div>
-        {folder && !query && (
-          <div className={s.edit}>
-            <button onClick={() => openForm('rename')} aria-label={t('名前を変更')}><Pencil size={17} /></button>
-            <button onClick={() => void deleteFolder()} aria-label={t('フォルダを削除')}><Trash2 size={17} /></button>
-          </div>
-        )}
+      <div className={s.sort} role="group" aria-label={t('並び順')}>
+        {([['updated', t('更新順')], ['created', t('作成順')], ['title', t('名前順')]] as [SortKey, string][]).map(([k, label]) => (
+          <button key={k} aria-pressed={sort === k} onClick={() => changeSort(k)}>{label}</button>
+        ))}
       </div>
 
       <div className={s.scroll} ref={scrollRef}>
-        <div className={s.cols} ref={gridRef}>
-          {columns.map((list, i) => (
-            <div key={i} className={s.col}>
-              {list.map(n => (
-                <NotePaper key={n.id} note={n} date={shortDate(sort === 'created' ? n.createdAt : n.updatedAt)}
-                  folder={shownFolder == null || query ? folderOf.get(n.folderId) : undefined}
-                  menuOpen={menu?.note.id === n.id} onOpen={el => open(n.id!, el)} onMenu={el => openMenu(n, el)} />
-              ))}
-            </div>
-          ))}
-        </div>
-        {ready && notes.length === 0 && (
+        {q ? (
+          found.length > 0
+            ? <ul className={s.tree}>{found.map(n => file(n, folderName(n)))}</ul>
+            : <div className={s.empty}>{t('「{q}」は見つかりません', { q: query })}</div>
+        ) : empty ? (
           <div className={s.empty}>
-            {query ? t('「{q}」は見つかりません', { q: query }) : (
-              <>
-                <p>{folder ? t('このフォルダにはまだメモがありません') : t('メモはまだありません')}</p>
-                <button onClick={e => void createNote(e.currentTarget)}><Plus size={20} />{folder ? t('メモを追加') : t('最初のメモを作る')}</button>
-              </>
-            )}
+            <p>{t('メモはまだありません')}</p>
+            <button onClick={e => void createNote(e.currentTarget)}><Plus size={20} />{t('最初のメモを作る')}</button>
           </div>
+        ) : ready && (
+          <ul className={s.tree}>
+            {pinned.length > 0 && branch(PINNED, t('ピン留め'), '#d93a50', pinned)}
+            {folders.map((f, i) => branch(f.id!, f.name, f.color || TINTS[i % TINTS.length], notes.filter(n => n.folderId === f.id), f))}
+            {loose.map(n => file(n))}
+          </ul>
         )}
       </div>
 
@@ -281,12 +291,17 @@ export default function MemoTreeScreen({ onSelectNote, onGoBack }: MemoTreeScree
         <>
           <div className={s.backdrop} onClick={() => setMenu(null)} />
           <div className={s.menu} role="menu" style={{ right: menu.right, ...(menu.up ? { bottom: menu.y } : { top: menu.y }) }}>
-            <button role="menuitem" onClick={() => { setMenu(null); void togglePin(menu.note); }}>
-              <Pin size={18} />{menu.note.pinned ? t('ピン留めを外す') : t('ピン留め')}
-            </button>
-            <button role="menuitem" className={s.danger} onClick={() => { setMenu(null); void confirmAndDeleteNote(menu.note.id!, menu.note.title); }}>
-              <Trash2 size={18} />{t('削除')}
-            </button>
+            {'note' in menu.on ? ((n: Note) => (
+              <>
+                <button role="menuitem" onClick={() => pick(() => void togglePin(n))}><Pin size={18} />{n.pinned ? t('ピン留めを外す') : t('ピン留め')}</button>
+                <button role="menuitem" className={s.danger} onClick={() => pick(() => void confirmAndDeleteNote(n.id!, n.title))}><Trash2 size={18} />{t('削除')}</button>
+              </>
+            ))(menu.on.note) : ((f: FolderType) => (
+              <>
+                <button role="menuitem" onClick={() => pick(() => openForm({ kind: 'rename', folder: f }))}><Pencil size={18} />{t('名前を変更')}</button>
+                <button role="menuitem" className={s.danger} onClick={() => pick(() => void deleteFolder(f))}><Trash2 size={18} />{t('フォルダを削除')}</button>
+              </>
+            ))(menu.on.folder)}
           </div>
         </>,
         document.body,
