@@ -92,7 +92,7 @@ export default function SettingsModal({ onClose }: SettingsModalProps) {
     setUserNameState(getUserName());
     setLiveKey(localStorage.getItem('lily_livesync_key') || '');
     setLiveEnabled(localStorage.getItem('lily_livesync_enabled') === '1');
-    setSikunEnabled(localStorage.getItem('lily_instance_sikun_enabled') === '1');
+    setSikunEnabled(localStorage.getItem('lily_instance_sikun_enabled') !== '0');
     setHideHomeAlbum(localStorage.getItem('lily_hide_home_album') === '1');
     setDefaultResponseModeState(localStorage.getItem('lily_economy_mode') === '0' ? 'stable' : 'lite');
     const plan = getPlan();
